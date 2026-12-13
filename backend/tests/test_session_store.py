@@ -79,3 +79,37 @@ def test_stream_also_persists(tmp_path):
     sid = raw.split('"session_id": "')[1].split('"')[0]
     view = boot(db).get(f"/api/sessions/{sid}").json()
     assert view["active_character"] == "kkeokjeong" and view["mode"] == "specialist"
+
+
+def test_reset_context_keeps_screen_history_but_cuts_llm_context(tmp_path):
+    client = boot(tmp_path / "s.db")
+    sid = post(client, target_character="kkeokjeong", daily_mate="woody")["session_id"]
+    post(client, session_id=sid, message="자취방 계약서 괜찮나?")             # 과업 보드에 항목 추가
+    offered = post(client, session_id=sid, message="다음 달 오사카 3박 4일 얼마 들까?")
+    assert offered["offer"]                                                    # 제안 대기 중
+
+    view = client.post(f"/api/sessions/{sid}/reset-context").json()
+    assert view["mode"] == "daily" and view["active_character"] == "woody"
+    assert view["return_stack"] == [] and view["checklist"]                     # 과업 보드는 유지
+
+    msgs = client.get(f"/api/sessions/{sid}/messages").json()
+    assert msgs[-1]["role"] == "divider" and len(msgs) > 3                      # 화면 기록은 남음
+
+    after = post(client, session_id=sid, accept_offer=True)                     # 끊긴 제안은 수락 안 됨
+    assert after["handoff"] is None and after["active_character"] == "woody"
+
+
+def test_context_only_after_divider():
+    s = SessionState(id="x", daily_mate="woody", active_character="woody")
+    s.history.append(Message(role="user", text="옛날 얘기"))
+    s.reset_context()
+    s.history.append(Message(role="user", text="새 얘기"))
+    assert [m.text for m in s.recent(10)] == ["새 얘기"]
+
+
+def test_reset_context_clear_wipes_transcript(tmp_path):
+    client = boot(tmp_path / "s.db")
+    sid = post(client, message="자취방 계약서 괜찮나?", daily_mate="dandi")["session_id"]
+    view = client.post(f"/api/sessions/{sid}/reset-context?clear=true").json()
+    assert view["daily_mate"] == "dandi"
+    assert client.get(f"/api/sessions/{sid}/messages").json() == []

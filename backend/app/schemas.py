@@ -21,6 +21,7 @@ ToolName = Literal[
     "balance_fill",        # 오픈뱅킹 타행 잔액 채우기
     "set_goal",            # 목표 적금 설정
     "oneshot_limit_check", # 원샷 한도조회 (A)
+    "fx_exchange",         # 비대면 외화 환전 (트리거 레이어)
 ]
 CtaName = Literal["none", "oneshot", "legal_aid", "report_112"]
 ChatMode = Literal["daily", "specialist"]
@@ -58,6 +59,48 @@ class MateTurn(BaseModel):
     checklist_add: str | None = None
     chemi_delta: int = Field(0, ge=-2, le=3)
     handoff_cta: CtaName = "none"
+    # 트리거 레이어: 이 턴에 붙는 알림 구독 제안 (LLM 이 아니라 엔진이 붙인다)
+    subscription_offer: SubscriptionOffer | None = None
+
+
+# ---------- 트리거 레이어 (대화 내 구독 → 결정 순간 → 1탭 행동) ----------
+
+class SubscriptionOffer(BaseModel):
+    """대화 중 캐릭터가 '때 되면 알려줄까?' 하고 제안하는 구독."""
+    kind: str
+    title: str
+    question: str           # 캐릭터 말투의 제안 문장
+    owner: CharacterId      # 제안한(=나중에 알림을 보낼) 캐릭터
+
+
+class Subscription(BaseModel):
+    id: str
+    kind: str
+    title: str
+    owner: CharacterId
+    memo: str = ""          # 구독을 만든 대화 맥락 (넘겨받기 메모)
+    created_turn: int = 0
+    ignored: int = 0        # '나중에'·미열람 누적 (3회 무시 학습용)
+
+
+class Notification(BaseModel):
+    id: str
+    subscription_id: str
+    kind: str
+    title: str
+    owner: CharacterId
+    tone: Literal["good", "risk"]
+    text: str               # 푸시·첫 말풍선 문구
+    slots: dict[str, str] = Field(default_factory=dict)
+    status: Literal["unread", "opened", "done", "later", "stopped"] = "unread"
+    created_at: float = 0.0
+
+
+class TriggerEvent(BaseModel):
+    id: str
+    label: str
+    kind: str
+    title: str
 
 
 class BridgeLine(BaseModel):
@@ -91,11 +134,14 @@ class ChatRequest(BaseModel):
     target_character: CharacterId | None = None
     # 일상 메이트 변경 (어느 화면에서든). 변경 후엔 새 메이트가 맞이하는 일상 대화창으로 간다
     change_daily_mate: CharacterId | None = None
+    # 알림에서 이어진 대화의 칩 ([바로 진행] / [나중에] / [그만 알려줘])
+    notification_id: str | None = None
+    notification_action: Literal["proceed", "later", "stop"] | None = None
 
     @model_validator(mode="after")
     def _need_something(self) -> "ChatRequest":
         if not (self.message.strip() or self.accept_offer or self.decline_offer or self.target_character
-                or self.change_daily_mate):
+                or self.change_daily_mate or (self.notification_id and self.notification_action)):
             raise ValueError("message, accept_offer, decline_offer, target_character, change_daily_mate 중 하나는 필요함")
         if self.accept_offer and self.decline_offer:
             raise ValueError("accept_offer 와 decline_offer 는 동시에 보낼 수 없음")
@@ -131,6 +177,8 @@ class ChatResponse(BaseModel):
     guardrail_notes: list[str] = Field(default_factory=list)
     quota_left: int | None = None
     engine: str
+    # 알림에서 이어진 대화라면 그 알림 (화면이 [바로 진행/나중에/그만 알려줘] 칩을 띄움)
+    notification: Notification | None = None
 
 
 class CharacterPublic(BaseModel):
@@ -147,7 +195,7 @@ class CharacterPublic(BaseModel):
 
 
 class SessionMessage(BaseModel):
-    role: Literal["user", "mate"]
+    role: Literal["user", "mate", "divider"]
     text: str
     character: CharacterId | None = None
 

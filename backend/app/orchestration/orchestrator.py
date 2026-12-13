@@ -23,8 +23,10 @@ from ..guardrail.filters import apply_guardrails
 from ..llm.base import Situation, TurnContext, TurnGenerator
 from ..llm.demo import retry_turn
 from ..schemas import (
-    SPECIALIST_DOMAINS, BridgeLine, ChatRequest, Domain, HandoffEvent, HandoffOffer, MateTurn, RouteDecision,
+    SPECIALIST_DOMAINS, BridgeLine, ChatRequest, Domain, HandoffEvent, HandoffOffer, MateTurn, Notification,
+    RouteDecision,
 )
+from ..triggers.engine import TriggerEngine
 from ..session import Message, PendingOffer, SessionState
 
 log = logging.getLogger(__name__)
@@ -46,6 +48,7 @@ class TurnResult:
     route: RouteDecision
     notes: list[str]
     engine: str
+    notification: Notification | None = None
 
 
 @dataclass
@@ -63,6 +66,7 @@ class Orchestrator:
         self.generator = generator
         self.fallback = fallback
         self.rng = rng or random.Random()
+        self.triggers = TriggerEngine(registry)
 
     # ---------- 판단 ----------
 
@@ -165,10 +169,24 @@ class Orchestrator:
             # 입장 인사·전환 직후 첫 답처럼 정해진 흐름은 목업 대사로 이어간다
             return await self.fallback.generate_turn(ctx), f"{self.fallback.mode} (fallback)", reason[:160]
 
+    async def _notification_turn(self, state: SessionState, req: ChatRequest, send) -> TurnResult:
+        n = self.triggers.find(state, req.notification_id)  # type: ignore[arg-type]
+        label = {"proceed": "바로 진행", "later": "나중에", "stop": "그만 알려줘"}[req.notification_action]  # type: ignore[index]
+        state.history.append(Message(role="user", text=label))
+        await send("typing", {"character": n.owner})
+        turn = self.triggers.handle_action(state, n.id, req.notification_action)  # type: ignore[arg-type]
+        state.turns_used += 1
+        return TurnResult(
+            active=state.active_character, mode=state.mode, handoff=None, turn=turn, offer=None,
+            return_to=state.return_stack[-1] if state.return_stack else None,
+            route=RouteDecision(domain=Domain.SMALLTALK, confidence=1.0, source="forced"),
+            notes=[], engine="trigger-template", notification=n,
+        )
+
     @staticmethod
     def _summary(state: SessionState, user_text: str) -> str:
         """넘겨줄 맥락. 최근 사용자 발화 2개 (이미 마스킹된 값)."""
-        recent_user = [m.text for m in state.history if m.role == "user"]
+        recent_user = [m.text for m in state.context() if m.role == "user"]
         if user_text and (not recent_user or recent_user[-1] != user_text):
             recent_user.append(user_text)
         return " / ".join(recent_user[-2:])[:300]
@@ -179,6 +197,10 @@ class Orchestrator:
         async def send(event: str, data: dict[str, Any]) -> None:
             if emit:
                 await emit(event, data)
+
+        # 알림에서 이어진 대화의 칩 ([바로 진행]/[나중에]/[그만 알려줘]) → LLM 없이 템플릿으로 처리
+        if req.notification_id and req.notification_action:
+            return await self._notification_turn(state, req, send)
 
         notes: list[str] = []
         pending = state.pending_offer
@@ -302,6 +324,14 @@ class Orchestrator:
         if error:
             notes.append(f"LLM 오류로 목업 응답 사용: {error}")
         turn = guarded.turn
+        # 트리거 레이어 ①: 대화 맥락에 맞는 '때 되면 알려줄까?' 구독 제안 (1탭 행동이 있는 종류만)
+        state.pending_subscription = None
+        if (situation == "chat" and not offer and masked.text and "fraud_damage" not in decision.risk_tags
+                and not decision.risk_tags.count("imminent")):
+            sub_offer = self.triggers.detect_offer(state, masked.text, char)
+            if sub_offer:
+                turn.subscription_offer = sub_offer
+                state.pending_subscription = sub_offer
         if situation == "entry":
             turn.handoff_cta = "none"  # 입장 인사에는 실행 버튼을 달지 않는다
 

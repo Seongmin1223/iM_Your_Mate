@@ -1,0 +1,125 @@
+# 대화 맥락 연동형 캐릭터 트리거 레이어 — 1단계 카탈로그
+# 원칙: 1탭 후속 행동(action)이 없는 알림은 정의하지 않는다 (No Action, No Push)
+# 문구의 {slot} 은 상황 발생 시 값으로 치환된다. 캐릭터별 문구가 없으면 default 를 쓴다.
+
+kinds:
+  fx_target:
+    title: 엔화 100엔당 900원 이하 알림
+    category: finance          # finance: 사전 심의 템플릿만 / daily: (2단계) LLM 생성 허용
+    tone: good                 # good: 궁금증 유발 / risk: 핵심 수치 투명 공개
+    detect:
+      any: [환전, 엔화, 환율, 일본 여행, 오사카, 도쿄, 후쿠오카, 해외여행]
+    offer:
+      default: 엔화가 100엔에 900원 밑으로 내려가면 알려줄까?
+      dandi: 엔화 100엔에 900원 밑으로 떨어지면 내가 딱 찔러줄까?
+      ttokdi: 엔화가 100엔당 900원 아래로 내려가면 바로 알려줄까?
+      woody: 엔화가 900원 밑으로 내려오면 조용히 알려줄까?
+      kkeokjeong: 엔화가 900원 밑으로 내려가면 이 iM꺽정이 알려주랴?
+    event: { id: fx_drop, label: "엔화 889원으로 하락", slots: { rate: "889", saving: "3,300" } }
+    push:
+      default: 일본 여행 환전하기 좋은 타이밍이 왔어요. 지금 환전하면 얼마나 아끼는지 볼까요?
+      dandi: 저번에 말한 일본 여행, 엔화 딱 좋은 타이밍 왔어! 지금 환전하면 얼마나 아끼는지 볼까?
+    reveal: 지금 100엔당 {rate}원이야. 30,000엔 환전하면 900원 기준보다 약 {saving}원 아껴.
+    action: { tool: fx_exchange, summary: "엔화 30,000엔 비대면 환전 신청 (100엔당 {rate}원, 금액 입력 완료)" }
+
+  balance_guard:
+    title: 월세 출금 전날 잔액 점검
+    category: finance
+    tone: risk
+    detect:
+      all_of:
+        - [월세, 고정비, 자동이체, 카드값, 관리비]
+        - [잔액, 통장, 빠듯, 부족, 괜찮]
+    offer:
+      default: 월세 나가기 전날에 잔액이 모자라면 미리 알려줄까?
+      woody: 월세 나가기 전날에 잔액 모자라면 내가 미리 알려줄까?
+      dandi: 월세 빠져나가기 전날 잔액 모자라면 바로 알려줄까?
+    event: { id: rent_eve, label: "월세 출금 전날 (잔액 부족)", slots: { rent: "50만 원", short: "12만 원" } }
+    push:
+      default: 내일 월세 {rent} 출금 예정인데 잔액이 {short} 부족해요. 비상금박스에서 옮겨둘까요?
+      woody: 내일 월세 {rent} 출금 예정인데 잔액이 {short} 부족해. 비상금박스에서 옮겨둘까?
+      dandi: 잠깐! 내일 월세 {rent} 나가는데 잔액이 {short} 모자라! 비상금박스에서 옮겨둘까?
+      kkeokjeong: 내일 월세 {rent} 나가는데 잔액이 {short} 모자라구먼! 비상금박스에서 옮겨두세!
+    reveal: 부족한 {short}만 옮기면 내일 월세는 문제없이 나가.
+    action: { tool: balance_fill, summary: "비상금박스 → 월세 통장 {short} 간편 이체" }
+
+  credit_up:
+    title: 신용점수 상승 시 대환 금리 비교 알림
+    category: finance
+    tone: good
+    detect:
+      any: [신용점수, 마통, 마이너스통장, 대환, 금리인하]
+    offer:
+      default: 신용점수가 올라서 대출 갈아타기 금리를 비교할 수 있게 되면 알려줄까?
+      ttokdi: 신용점수 올라서 갈아타기 금리 비교가 가능해지면 바로 알려줄까?
+      kkeokjeong: 신용점수가 쑥 오르면 갈아타기 금리 비교하라고 내 알려주랴?
+    event: { id: credit_up, label: "신용점수 38점 상승", slots: { delta: "38" } }
+    push:
+      default: 지난번 상담 뒤로 신용점수가 올랐어요! 몇 점 올랐는지 같이 볼까요?
+      kkeokjeong: 얼씨구! 지난번에 마통 정리한 덕에 신용점수가 쑥 올라갔구먼! 몇 점 올랐는지 구경 가보세!
+      ttokdi: 소식 있어! 신용점수가 올라서 갈아타기 금리를 비교해 볼 수 있게 됐어. 같이 볼까?
+    reveal: "{delta}점 올라서 이제 대출 갈아타기 금리를 비교해 볼 수 있어. 실제 금리는 공식 조회에서 확인돼."
+    action: { tool: oneshot_limit_check, summary: "원샷 대환 금리 비교 (현재 대출 정보 입력 완료)" }
+
+  event_reminder:
+    title: 친구 결혼식 전날 축의금 알림
+    category: daily
+    tone: good
+    detect:
+      any: [결혼식, 돌잔치, 축의금, 청첩장]
+    offer:
+      default: 결혼식 전날에 축의금 챙기라고 알려줄까?
+      dandi: 결혼식 전날에 축의금 챙기라고 내가 딱 알려줄까?
+      woody: 결혼식 전날에 축의금 잊지 않게 알려줄까?
+      kkeokjeong: 결혼식 전날 축의금 챙기라고 내 알려주랴?
+    event: { id: wedding_eve, label: "친구 결혼식 전날", slots: { amount: "50,000원" } }
+    push:
+      default: 내일 친구 결혼식이에요! 축의금 얼마가 적당한지 같이 정해볼까요?
+      dandi: 내일 친구 결혼식이지! 분기에 한 번 보는 친구면 축의금 얼마가 적당한지 같이 정해볼까?
+    reveal: 분기에 한 번 보는 사이면 {amount}이 무난해. 문구까지 채워서 퀵이체 예약해 둘게.
+    action: { tool: quick_transfer, summary: "축의금 {amount} 퀵이체 예약 (축하 문구 입력 완료)" }
+
+  dues_day:
+    title: 동호회 회비일 정산 알림
+    category: daily
+    tone: good
+    detect:
+      any: [회비, 동호회, 총무, 모임통장]
+    offer:
+      default: 회비 걷는 날 되면 누가 안 냈는지 정리해서 알려줄까?
+      dandi: 회비 걷는 날 되면 미납자 싹 정리해서 알려줄까?
+      woody: 회비일 되면 누가 안 냈는지 정리해서 알려줄까?
+    event: { id: dues_day, label: "동호회 회비일", slots: { group: "축구 동호회", unpaid: "3명" } }
+    push:
+      default: 이번 달 {group} 회비 걷을 때 됐어요. 누가 안 냈는지 정리해 뒀어요!
+      dandi: 이번 달 {group} 회비 걷을 때 됐지? 누가 안 냈는지 정리해 놨어, 모임통장으로 편하게 관리하자!
+      woody: 이번 달 {group} 회비일이야. 미납자 정리해 뒀으니 모임통장으로 편하게 걷자.
+    reveal: 아직 {unpaid}이 안 냈어. 모임통장을 만들면 매달 자동으로 걷고 미납 알림도 보내져.
+    action: { tool: moim_account, summary: "AI 모임통장 개설 ({group} 멤버·회비 금액 입력 완료)" }
+
+# 알림 대화 칩에 대한 캐릭터별 답
+replies:
+  proceed:
+    default: 필요한 건 다 채워뒀어요. 확인만 누르면 돼요.
+    dandi: 오케이! 필요한 건 다 채워놨어. 확인만 누르면 끝!
+    ttokdi: 좋아, 조건 다 채워뒀어. 확인만 하면 돼.
+    woody: 필요한 건 다 채워뒀어. 천천히 확인해.
+    kkeokjeong: 좋구먼! 다 채워놨으니 확인만 누르게!
+  later:
+    default: 알겠어요, 나중에 다시 알려드릴게요.
+    dandi: 알겠어! 이따가 다시 찔러줄게~
+    ttokdi: 알겠어, 나중에 다시 알려줄게.
+    woody: 응, 나중에 다시 알려줄게.
+    kkeokjeong: 알겠네, 나중에 다시 알려주지!
+  stop:
+    default: 알겠어요, 이 알림은 이제 보내지 않을게요.
+    dandi: 알겠어, 이 알림은 이제 안 보낼게! 필요하면 언제든 다시 말해줘!
+    ttokdi: 알겠어. 이 알림은 끌게. 필요하면 다시 말해줘.
+    woody: 알겠어. 이 알림은 그만 보낼게.
+    kkeokjeong: 알겠네! 이 알림은 그만 보내겠네. 필요하면 언제든 부르게!
+  accepted:
+    default: 좋아요, 때가 되면 제가 먼저 알려드릴게요!
+    dandi: 좋아! 때 되면 내가 먼저 찔러줄게!
+    ttokdi: 좋아, 조건 되면 바로 알려줄게.
+    woody: 응, 때가 되면 내가 먼저 알려줄게.
+    kkeokjeong: 좋구먼! 때가 되면 내 먼저 알려주겠네!

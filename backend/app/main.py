@@ -23,7 +23,11 @@ from .gateway.quota import can_chat, quota_left
 from .llm.base import TurnGenerator
 from .llm.demo import DemoGenerator
 from .orchestration.orchestrator import Orchestrator, TurnResult
-from .schemas import CharacterPublic, ChatRequest, ChatResponse, SessionMessage, SessionView
+from .schemas import Domain, RouteDecision
+from .schemas import (
+    CharacterPublic, ChatRequest, ChatResponse, Notification, SessionMessage, SessionView, Subscription,
+    TriggerEvent,
+)
 from .session import MemorySessionStore, SessionState, SessionStore, SqliteSessionStore
 
 # 콘솔에서 LLM 호출 시간·실패 이유를 볼 수 있게 app 로거 출력
@@ -90,6 +94,7 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
             handoff=r.handoff, turn=r.turn, offer=r.offer,
             return_to=r.return_to,  # type: ignore[arg-type]
             route=r.route, guardrail_notes=r.notes, quota_left=quota_left(state, settings), engine=r.engine,
+            notification=r.notification,
         )
 
     def open_session(req: ChatRequest) -> SessionState:
@@ -171,6 +176,98 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
             raise HTTPException(status_code=404, detail="세션 없음")
         msgs = list(state.history)[-max(1, min(limit, 200)):]
         return [SessionMessage(role=m.role, text=m.text, character=m.character) for m in msgs]  # type: ignore[arg-type]
+
+    @app.post("/api/sessions/{session_id}/reset-context", response_model=SessionView)
+    async def reset_context(session_id: str, clear: bool = False) -> SessionView:
+        """'새 대화': AI 맥락을 끊는다. clear=true 면 이전 대화 기록도 지운다 (메이트·과업 보드·케미 유지)."""
+        state = store.get(session_id)
+        if not state:
+            raise HTTPException(status_code=404, detail="세션 없음")
+        state.reset_context(clear=clear)
+        store.save(state)
+        return view(state)
+
+    # ---------- 트리거 레이어 ----------
+    triggers = orchestrator.triggers
+
+    def must_get(session_id: str) -> SessionState:
+        state = store.get(session_id)
+        if not state:
+            raise HTTPException(status_code=404, detail="세션 없음")
+        return state
+
+    @app.get("/api/triggers/events", response_model=list[TriggerEvent])
+    async def trigger_events() -> list[TriggerEvent]:
+        """시연용 상황 목록 (실서비스에선 환율·잔액·일정 데이터가 이 자리를 대신한다)."""
+        return triggers.events()
+
+    @app.post("/api/sessions/{session_id}/subscriptions/accept")
+    async def accept_subscription(session_id: str) -> dict:
+        state = must_get(session_id)
+        try:
+            sub, reply = triggers.accept(state)
+        except LookupError as e:
+            raise HTTPException(status_code=409, detail=str(e)) from e
+        store.save(state)
+        return {"subscription": sub.model_dump(), "reply": reply, "owner": sub.owner}
+
+    @app.post("/api/sessions/{session_id}/subscriptions/decline")
+    async def decline_subscription(session_id: str) -> dict:
+        state = must_get(session_id)
+        triggers.decline(state)
+        store.save(state)
+        return {"ok": True}
+
+    @app.get("/api/sessions/{session_id}/subscriptions", response_model=list[Subscription])
+    async def list_subscriptions(session_id: str) -> list[Subscription]:
+        return must_get(session_id).subscriptions
+
+    @app.delete("/api/sessions/{session_id}/subscriptions/{sub_id}")
+    async def delete_subscription(session_id: str, sub_id: str) -> dict:
+        state = must_get(session_id)
+        removed = triggers.unsubscribe(state, sub_id)
+        store.save(state)
+        return {"removed": removed}
+
+    @app.delete("/api/sessions/{session_id}/subscriptions")
+    async def reset_subscriptions(session_id: str) -> dict:
+        """기억 통제권: 대화로 만든 알림 구독을 한 번에 초기화 (거절 기록도 지워 다시 제안받을 수 있음)."""
+        state = must_get(session_id)
+        removed = triggers.unsubscribe(state, None)
+        state.declined_kinds = []
+        store.save(state)
+        return {"removed": removed}
+
+    @app.post("/api/sessions/{session_id}/simulate/{event_id}")
+    async def simulate(session_id: str, event_id: str) -> dict:
+        state = must_get(session_id)
+        try:
+            made = triggers.simulate(state, event_id)
+        except LookupError as e:
+            raise HTTPException(status_code=404, detail=str(e)) from e
+        store.save(state)
+        return {"notifications": [n.model_dump() for n in made],
+                "message": "" if made else "이 상황을 구독한 알림이 없어서 아무것도 보내지 않았어요."}
+
+    @app.get("/api/sessions/{session_id}/notifications", response_model=list[Notification])
+    async def list_notifications(session_id: str) -> list[Notification]:
+        return list(reversed(must_get(session_id).notifications))
+
+    @app.post("/api/sessions/{session_id}/notifications/{nid}/open", response_model=ChatResponse)
+    async def open_notification(session_id: str, nid: str) -> ChatResponse:
+        """알림 클릭 → 그 캐릭터 대화창으로 직행. 알림 문구가 첫 말풍선."""
+        state = must_get(session_id)
+        try:
+            turn = triggers.open(state, nid)
+            n = triggers.find(state, nid)
+        except LookupError as e:
+            raise HTTPException(status_code=404, detail=str(e)) from e
+        store.save(state)
+        result = TurnResult(active=state.active_character, mode=state.mode, handoff=None, turn=turn, offer=None,
+                            return_to=None, route=RouteDecision(domain=Domain.SMALLTALK, confidence=1.0,
+                                                                source="forced"),
+                            notes=[], engine="trigger-template", notification=n)
+        return to_response(state, result)
 
     @app.post("/api/sessions/{session_id}/share", response_model=SessionView)
     async def share(session_id: str) -> SessionView:

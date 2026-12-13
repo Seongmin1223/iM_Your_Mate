@@ -17,9 +17,10 @@ from pathlib import Path
 from threading import Lock
 from typing import Any, Literal, Protocol
 
-from .schemas import CHARACTER_IDS, Domain, HandoffOffer
+from .schemas import CHARACTER_IDS, Domain, HandoffOffer, Notification, Subscription, SubscriptionOffer
 
-Role = Literal["user", "mate"]
+# divider: '새 대화' 구분선. 화면엔 남지만 LLM 맥락은 여기서 끊긴다
+Role = Literal["user", "mate", "divider"]
 
 # 화면 복원용으로 보관하는 최대 메시지 수 (LLM 프롬프트엔 이 중 최근 몇 턴만 쓴다)
 TRANSCRIPT_LIMIT = 200
@@ -56,9 +57,38 @@ class SessionState:
     return_stack: list[str] = field(default_factory=list)
     turns_used: int = 0
     shares: int = 0
+    # 트리거 레이어: 대화 중 동의한 구독, 발생한 알림, 아직 답하지 않은 구독 제안, 거절한 구독 종류
+    subscriptions: list[Subscription] = field(default_factory=list)
+    notifications: list[Notification] = field(default_factory=list)
+    pending_subscription: SubscriptionOffer | None = None
+    declined_kinds: list[str] = field(default_factory=list)
+
+    def context(self) -> list[Message]:
+        """마지막 '새 대화' 구분선 이후 메시지 = LLM 이 참고하는 맥락."""
+        msgs = list(self.history)
+        for i in range(len(msgs) - 1, -1, -1):
+            if msgs[i].role == "divider":
+                return msgs[i + 1:]
+        return msgs
 
     def recent(self, turns: int) -> list[Message]:
-        return list(self.history)[-turns * 2:]
+        return self.context()[-turns * 2:]
+
+    def reset_context(self, clear: bool = False) -> None:
+        """새 대화. 맥락·전환 상태를 초기화한다 (메이트·과업 보드·케미는 유지).
+
+        clear=False: 이전 대화는 화면에 남기고 구분선 이후만 LLM 이 참고
+        clear=True : 이전 대화를 화면·저장소에서 모두 지움
+        """
+        if clear:
+            self.history.clear()
+        else:
+            self.history.append(Message(role="divider", text="여기부터 새 대화"))
+        self.pending_offer = None
+        self.declined_until = {}
+        self.return_stack = []
+        self.mode = "daily"
+        self.active_character = self.daily_mate
 
     def add_chemi(self, character: str, delta: int) -> None:
         self.chemi[character] = max(0, min(100, self.chemi.get(character, 0) + delta))
@@ -89,6 +119,10 @@ class SessionState:
             "return_stack": self.return_stack,
             "turns_used": self.turns_used,
             "shares": self.shares,
+            "subscriptions": [s.model_dump() for s in self.subscriptions],
+            "notifications": [n.model_dump() for n in self.notifications[-50:]],
+            "pending_subscription": self.pending_subscription.model_dump() if self.pending_subscription else None,
+            "declined_kinds": self.declined_kinds,
         }
 
     @classmethod
@@ -110,6 +144,11 @@ class SessionState:
             return_stack=list(d.get("return_stack", [])),
             turns_used=int(d.get("turns_used", 0)),
             shares=int(d.get("shares", 0)),
+            subscriptions=[Subscription.model_validate(s) for s in d.get("subscriptions", [])],
+            notifications=[Notification.model_validate(n) for n in d.get("notifications", [])],
+            pending_subscription=(SubscriptionOffer.model_validate(d["pending_subscription"])
+                                  if d.get("pending_subscription") else None),
+            declined_kinds=list(d.get("declined_kinds", [])),
         )
 
 
