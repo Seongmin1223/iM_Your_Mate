@@ -1,4 +1,5 @@
-// iM your mate — 확인용 웹 화면 (빌드 없이 FastAPI 가 정적 파일로 서빙)
+// iM your mate — iM뱅크 앱 안에 들어간 모습의 데모 화면 (빌드 없이 FastAPI 가 정적 파일로 서빙)
+// 홈 → (떠 있는 메이트 버튼 / 메이트 한마디 카드 / 전체 메뉴) → 대화 화면
 // 대화는 /api/chat/stream (SSE) 으로 받아 typing → bridge → typing → turn 순서로 그린다.
 
 const $ = (sel) => document.querySelector(sel);
@@ -14,7 +15,25 @@ const TOOL = {
   balance_fill: "잔액 채우기", set_goal: "목표 적금 설정", oneshot_limit_check: "원샷 한도조회",
 };
 
-const S = { chars: {}, order: [], session: null, daily: null, active: null, mode: "daily", busy: false, engine: "" };
+const S = { chars: {}, order: [], session: null, daily: null, active: null, mode: "daily", busy: false, engine: "",
+            afterStart: null };
+
+// 홈 '오늘의 메이트 한마디' (알림을 대화·실행으로 이어주는 진입점)
+const NUDGE_MSG = "이번 주 월세랑 카드값 나가는데 통장 괜찮아?";
+const NUDGE_LINE = {
+  dandi: "이번 주에 월세랑 카드값이 같이 나가! 통장 잔액 괜찮은지 나랑 같이 확인해 볼래?",
+  ttokdi: "이번 주에 월세랑 카드값이 겹쳐. 잔액 기준으로 딱 계산해 줄까?",
+  woody: "이번 주 월세랑 카드값이 같이 나가. 잔액이 조금 빠듯해 보여서, 같이 볼래?",
+  kkeokjeong: "이번 주 월세랑 카드값이 한꺼번에 나가는구먼! 통장 사정 한번 같이 살펴보세!",
+};
+
+// 새로고침해도 대화가 이어지도록 세션 id 를 브라우저에 기억한다 (대화 내용은 서버에만 있음)
+const SAVE_KEY = "iMYourMate.session";
+const saved = {
+  load() { try { return JSON.parse(localStorage.getItem(SAVE_KEY) || "null"); } catch { return null; } },
+  store() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ session: S.session, daily: S.daily })); } catch { /* 저장 불가 환경 */ } },
+  clear() { try { localStorage.removeItem(SAVE_KEY); } catch { /* 무시 */ } },
+};
 
 // ---------- 시작 ----------
 init();
@@ -34,12 +53,15 @@ async function init() {
     b.onclick = () => start(c.id);
     picker.appendChild(b);
   });
-  renderLounge();
+  renderLounge("#areas");
+  renderLounge("#areas-all");
+  bindAppShell();
 
   document.querySelectorAll(".tab").forEach((t) => (t.onclick = () => showView(t.dataset.view)));
   $("#back-daily").onclick = () => send({ target_character: S.daily }, "일상 대화창으로 돌아갈래");
   $("#change-mate").onclick = openMateSheet;
   $("#sheet-close").onclick = closeMateSheet;
+  $("#new-chat").onclick = resetConversation;
   $("#mate-sheet").onclick = (e) => { if (e.target.id === "mate-sheet") closeMateSheet(); };
   $("#composer").onsubmit = (e) => {
     e.preventDefault();
@@ -48,16 +70,166 @@ async function init() {
     $("#input").value = "";
     send({ message: text }, text);
   };
+
+  await restore();
+  renderHome();
+}
+
+// ---------- 앱 화면 (홈·탭·진입점) ----------
+function bindAppShell() {
+  document.querySelectorAll(".tb").forEach((b) => (b.onclick = () => switchScreen(b.dataset.screen)));
+  $("#fab").onclick = () => openChat();
+  $("#promo").onclick = () => openChat();
+  $("#quick-mate").onclick = () => openChat();
+  $("#chat-back").onclick = closeChat;
+  $("#nudge-go").onclick = () => {
+    $("#nudge").classList.add("hidden");
+    openChat(() => send({ message: NUDGE_MSG }, NUDGE_MSG));
+  };
+  $("#nudge-later").onclick = () => { $("#nudge").classList.add("hidden"); toast("메이트가 나중에 다시 알려줄게요"); };
+  $("#nudge-close").onclick = () => $("#nudge").classList.add("hidden");
+  $("#hide-amount").onchange = (e) => $("#phone").classList.toggle("amount-hidden", e.target.checked);
+  document.querySelectorAll("[data-demo]").forEach((b) => (b.onclick = () => toast("데모에서는 메이트 기능만 동작해요")));
+  const tick = () => {
+    const d = new Date();
+    $("#clock").textContent = `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
+  };
+  tick();
+  setInterval(tick, 30000);
+}
+
+function renderHome() {
+  const face = S.daily || "dandi";
+  const faces = $("#promo-faces");
+  faces.innerHTML = "";
+  [face, ...S.order.filter((id) => id !== face)].forEach((id) => faces.appendChild(img(AVATAR(id))));
+  $("#fab-img").src = AVATAR(face);
+  $("#quick-mate-img").src = AVATAR(face);
+  $("#nudge-avatar").src = AVATAR(face);
+  $("#nudge-name").textContent = S.daily ? S.chars[face].name : "iM your mate";
+  $("#nudge-text").textContent = S.daily ? NUDGE_LINE[face]
+    : "월세·카드값이 한꺼번에 나가는 주예요. 일상 메이트를 골라서 같이 확인해 볼까요?";
+  $("#nudge-go").textContent = S.daily ? "같이 확인하기" : "메이트 고르고 확인하기";
+}
+
+function switchScreen(name) {
+  ["home", "products", "benefits", "all"].forEach((n) => $(`#screen-${n}`).classList.toggle("hidden", n !== name));
+  document.querySelectorAll(".tb").forEach((b) => b.classList.toggle("on", b.dataset.screen === name));
+  $("#phone").classList.toggle("white-top", name !== "home");
+  if (name === "benefits") renderChemi();
+}
+
+// 대화 화면 열기. after: 메이트가 정해진 뒤 실행할 동작 (첫 진입이면 고른 직후 실행)
+function openChat(after) {
+  $("#screen-chat").classList.remove("hidden");
+  $("#phone").classList.add("white-top");
+  ["#tabbar", "#fab"].forEach((s) => $(s).classList.add("hidden"));
+  if (!S.daily) {
+    $("#onboarding").classList.remove("hidden");
+    $("#main").classList.add("hidden");
+    $("#top-avatar").classList.add("hidden");
+    $("#top-name").textContent = "iM your mate";
+    $("#top-sub").textContent = "일상 메이트를 골라주세요";
+    $("#engine").textContent = engineLabel();
+    $("#change-mate").classList.add("hidden");
+    S.afterStart = after || null;
+    return;
+  }
+  showMain();
+  if (after) after();
+}
+
+function closeChat() {
+  $("#screen-chat").classList.add("hidden");
+  ["#tabbar", "#fab"].forEach((s) => $(s).classList.remove("hidden"));
+  $("#phone").classList.toggle("white-top", $("#screen-home").classList.contains("hidden"));
+  renderHome();
+}
+
+async function renderChemi() {
+  const box = $("#chemi-list");
+  box.innerHTML = "";
+  let chemi = {};
+  if (S.session) {
+    try { chemi = (await (await fetch(`/api/sessions/${S.session}`)).json()).chemi || {}; } catch { /* 무시 */ }
+  }
+  S.order.forEach((id) => {
+    const v = chemi[id] || 0;
+    const row = el("div", "chemi-row");
+    row.appendChild(img(AVATAR(id)));
+    row.appendChild(el("span", "", S.chars[id].name));
+    const bar = el("div", "bar");
+    const fill = el("i");
+    fill.style.width = `${Math.min(100, v * 5)}%`;
+    bar.appendChild(fill);
+    row.appendChild(bar);
+    row.appendChild(el("span", "muted", `${v}`));
+    box.appendChild(row);
+  });
+}
+
+function engineLabel() {
+  return S.engine === "demo" ? "목업 응답"
+    : S.engine.includes("fallback") ? "AI 연결 실패" : S.engine.replace("gemini:", "Gemini ");
+}
+
+function toast(text) {
+  const t = $("#toast");
+  t.textContent = text;
+  t.classList.remove("hidden");
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.add("hidden"), 1800);
+}
+
+// 저장된 세션이 있으면 온보딩을 건너뛰고 이전 대화를 다시 그린다
+async function restore() {
+  const prev = saved.load();
+  if (!prev?.session) return;
+  try {
+    const res = await fetch(`/api/sessions/${prev.session}`);
+    if (!res.ok) { saved.clear(); return; }   // 만료·삭제된 세션 → 온보딩부터
+    const v = await res.json();
+    const msgs = await (await fetch(`/api/sessions/${prev.session}/messages`)).json();
+    Object.assign(S, { session: v.session_id, daily: v.daily_mate, active: v.active_character, mode: v.mode });
+    msgs.forEach((m) => (m.role === "user" ? userBubble(m.text) : mateMessage(m.character, "", [m.text], null)));
+    system("이전 대화를 이어서 불러왔어요");
+    const chips = [];
+    const back = v.return_stack[v.return_stack.length - 1];
+    if (back) chips.push({ label: `↩ ${S.chars[back].name}한테 돌아가기`, payload: { target_character: back }, cls: "return" });
+    setChips(chips.length ? chips : defaultChips());
+  } catch {
+    saved.clear();
+  }
+}
+
+function showMain() {
+  $("#onboarding").classList.add("hidden");
+  $("#main").classList.remove("hidden");
+  $("#top-avatar").classList.remove("hidden");
+  $("#change-mate").classList.remove("hidden");
+  updateHeader();
+}
+
+function defaultChips() {
+  return ["오늘 야근 힘들어", "친구 축의금 얼마가 적당해?", "DSR이 뭐야?"].map((t) => ({ label: t, payload: { message: t } }));
+}
+
+function resetConversation() {
+  if (S.busy || !confirm("지금 대화를 끝내고 새로 시작할까요? (일상 메이트부터 다시 골라요)")) return;
+  saved.clear();
+  location.reload();
 }
 
 function start(dailyId) {
   S.daily = S.active = dailyId;
-  $("#onboarding").classList.add("hidden");
-  $("#main").classList.remove("hidden");
-  updateHeader();
+  showMain();
+  renderHome();
   system(`${S.chars[dailyId].name}${josa(S.chars[dailyId].name)} 내 일상 메이트가 됐어요`);
-  setChips(["오늘 야근 힘들어", "친구 축의금 얼마가 적당해?", "DSR이 뭐야?"].map((t) => ({ label: t, payload: { message: t } })));
+  setChips(defaultChips());
   $("#input").focus();
+  const after = S.afterStart;
+  S.afterStart = null;
+  if (after) after();
 }
 
 function showView(name) {
@@ -114,7 +286,7 @@ async function readSSE(stream, handler) {
 }
 
 function onEvent(event, data) {
-  if (event === "session") S.session = data.session_id;
+  if (event === "session") { S.session = data.session_id; saved.store(); }
   else if (event === "typing") showTyping(data.character);
   else if (event === "bridge") {
     removeTyping();
@@ -142,11 +314,21 @@ function renderTurn(r) {
   }
   S.daily = r.daily_mate;
   S.active = r.active_character;
+  saved.store();
   S.mode = r.mode;
   S.engine = r.engine;
   if (r.handoff && !r.handoff.bridge && r.handoff.reason === "daily") system("일상 대화창으로 돌아왔어요");
   updateHeader();
 
+  if (r.engine.includes("fallback")) {
+    const why = r.guardrail_notes.find((n) => n.startsWith("LLM 오류")) || "";
+    const hint = why.includes("HTTP 429") ? "AI 사용 한도에 걸렸어요. 잠시 후 다시 보내주세요."
+      : /HTTP 50[0-4]/.test(why) ? "AI 서버가 잠깐 붐벼요. 조금 뒤 다시 보내주세요."
+      : why.includes("Timeout") ? "AI 응답이 너무 늦어요. 다시 보내주세요."
+      : "AI 응답에 실패했어요.";
+    system(`⚠ ${hint}`);
+    console.warn(why);
+  }
   const t = r.turn;
   // 평상시 표정이면 스티커 생략 → 감정이 실린 순간에만 리액션 스티커가 뜬다
   const sticker = t.sticker_id !== S.chars[r.active_character].default_sticker ? t.sticker_id : null;
@@ -258,11 +440,12 @@ function updateHeader() {
   $("#top-name").textContent = c.name;
   $("#top-sub").textContent = S.mode === "specialist" ? `전문 ${c.area} · ${c.area_name}` : `내 일상 메이트 · ${c.tone}`;
   $("#back-daily").classList.toggle("hidden", S.mode !== "specialist");
-  $("#engine").textContent = S.engine === "demo" ? "목업 응답" : S.engine;
+  if (S.mode === "specialist") $("#back-daily").textContent = `전문 ${c.area} · ${c.area_name} 상담 중  ·  일상 대화로 돌아가기 ›`;
+  $("#engine").textContent = engineLabel();
 }
 
-function renderLounge() {
-  const box = $("#areas");
+function renderLounge(selector) {
+  const box = $(selector);
   [...S.order].sort((a, b) => S.chars[a].area.localeCompare(S.chars[b].area)).forEach((id) => {
     const c = S.chars[id];
     const card = el("div", "area");
@@ -281,9 +464,10 @@ function renderLounge() {
 }
 
 function openArea(id, task) {
-  if (!S.daily) return;
-  showView("chat");
-  send(task ? { target_character: id, message: task } : { target_character: id }, task || `${S.chars[id].area_name} 바로 보기`);
+  openChat(() => {
+    showView("chat");
+    send(task ? { target_character: id, message: task } : { target_character: id }, task || `${S.chars[id].area_name} 바로 보기`);
+  });
 }
 
 async function refreshBoard() {

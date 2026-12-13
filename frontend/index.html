@@ -3,56 +3,204 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>iM your mate</title>
+  <title>iM your mate · 데모</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <div class="phone">
-    <!-- 일상 메이트 고르기 (첫 진입) -->
-    <section id="onboarding" class="onboarding">
-      <p class="ob-eyebrow">iM your mate</p>
-      <h1 class="ob-title">매일 수다 떨<br>내 일상 메이트를 골라줘</h1>
-      <p class="ob-sub">고른 메이트가 평소 대화를 맡고, 전문 상담이 필요할 땐<br>다른 메이트를 불러줄지 먼저 물어봐요.</p>
-      <div id="mate-picker" class="mate-picker"></div>
-      <p class="ob-foot">AI 메이트예요 · 대화 중 개인정보는 자동으로 가려져요</p>
+  <div class="phone" id="phone">
+    <div class="statusbar"><span id="clock">9:41</span><span class="sb-right">5G ▮▮▮ 🔋</span></div>
+
+    <!-- ================= 홈 ================= -->
+    <section id="screen-home" class="screen home">
+      <header class="home-top">
+        <div class="wordmark"><b>iM</b>Bank</div>
+        <div class="top-icons">
+          <button class="icon-btn" aria-label="추천" data-demo>
+            <svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3Z"/></svg>
+          </button>
+          <button class="icon-btn" aria-label="검색" data-demo>
+            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          </button>
+          <button class="icon-btn" aria-label="알림" data-demo>
+            <svg viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 1 1 12 0v6l1.5 1.5h-15L6 17ZM10 20.5a2 2 0 0 0 4 0"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <button class="promo" id="promo">
+        <div class="promo-faces" id="promo-faces"></div>
+        <div class="promo-text">
+          <span>AI 금융 메이트 · iM your mate</span>
+          <b>나만의 금융 메이트 만나기</b>
+        </div>
+        <span class="chev">›</span>
+      </button>
+
+      <div class="panel quick">
+        <button class="quick-item" id="quick-mate"><img id="quick-mate-img" alt=""><span>메이트</span></button>
+        <button class="quick-item" data-demo><span class="q-emoji">👑</span><span>모임라운지</span></button>
+        <button class="quick-item" data-demo><span class="q-emoji">📈</span><span>투자라운지</span></button>
+        <button class="quick-item" data-demo><span class="q-emoji">📄</span><span>전자증명서</span></button>
+      </div>
+
+      <!-- 메이트 한마디: 알림을 행동으로 이어주는 카드 -->
+      <div class="panel nudge" id="nudge">
+        <div class="nudge-head">
+          <img id="nudge-avatar" alt="">
+          <div><b id="nudge-name"></b><span>오늘의 메이트 한마디</span></div>
+          <button class="nudge-close" id="nudge-close" aria-label="닫기">✕</button>
+        </div>
+        <div class="nudge-bubble" id="nudge-text"></div>
+        <div class="nudge-btns">
+          <button class="btn ghost" id="nudge-later">다음에</button>
+          <button class="btn primary" id="nudge-go">같이 확인하기</button>
+        </div>
+      </div>
+
+      <div class="panel accounts">
+        <div class="panel-head">
+          <h2>내 계좌</h2>
+          <label class="hide-toggle">금액 숨김 <input type="checkbox" id="hide-amount"><span class="switch"></span></label>
+        </div>
+        <div class="acct">
+          <span class="acct-ico mint">iM</span>
+          <div class="acct-body"><span class="acct-name">저축예금(iM스마트통장)(4821) · <em>한도</em></span><b class="amount">1,284,500원</b></div>
+          <button class="pill" data-demo>이체</button>
+        </div>
+        <div class="acct">
+          <span class="acct-ico warm">🤝</span>
+          <div class="acct-body"><span class="acct-name">모임통장 우리끼리(1102)</span><b class="amount">320,000원</b></div>
+          <button class="pill" data-demo>라운지</button>
+        </div>
+        <button class="acct link" data-demo>
+          <span class="acct-ico sky">🧮</span>
+          <div class="acct-body"><span class="acct-name">2026년 카드 얼마나 썼을까?</span><b>연말정산 준비하기</b></div>
+          <span class="chev">›</span>
+        </button>
+        <div class="panel-foot"><button data-demo>홈 계좌 설정</button><button data-demo>전체계좌 보기</button></div>
+      </div>
+
+      <div class="panel cards">
+        <div class="panel-head"><h2>내 카드 ›</h2></div>
+        <div class="acct">
+          <span class="acct-ico mint sq">iM</span>
+          <div class="acct-body"><span class="acct-name">iM 체크카드 (데모)</span><b class="amount">이번 달 128,300원</b></div>
+          <button class="pill" data-demo>내역</button>
+        </div>
+      </div>
+      <p class="demo-note">데모 화면이에요. 계좌·카드 정보는 모두 가짜 값이에요.</p>
     </section>
 
-    <!-- 메인 -->
-    <section id="main" class="main hidden">
-      <header class="topbar">
-        <button id="back-daily" class="back hidden" aria-label="일상 대화창으로">‹</button>
+    <!-- ================= 상품 / 혜택 (데모 자리) ================= -->
+    <section id="screen-products" class="screen sub-page hidden">
+      <header class="subbar plain"><h1>상품</h1></header>
+      <div class="sub-tabs"><span class="on">예금</span><span>적금</span><span>대출</span><span>카드</span></div>
+      <div class="sub-body">
+        <div class="search-box">상품 검색<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div>
+        <div class="product"><b>iM 데모 정기예금(1년)</b><span>금리</span><em>3.10%</em></div>
+        <div class="product"><b>iM 데모 자유적금(6개월)</b><span>금리</span><em>3.40%</em></div>
+        <p class="demo-note">데모에서는 iM your mate 기능만 동작해요.</p>
+      </div>
+    </section>
+
+    <section id="screen-benefits" class="screen sub-page hidden">
+      <header class="subbar plain"><h1>혜택</h1></header>
+      <div class="sub-body">
+        <div class="panel flat">
+          <div class="panel-head"><h2>메이트 케미</h2></div>
+          <div id="chemi-list" class="chemi-list"></div>
+        </div>
+        <p class="demo-note">메이트와 대화할수록 케미가 쌓여요.</p>
+      </div>
+    </section>
+
+    <!-- ================= 전체 메뉴 ================= -->
+    <section id="screen-all" class="screen sub-page hidden">
+      <header class="subbar plain"><h1>전체</h1></header>
+      <div class="sub-body">
+        <div class="search-box">메뉴 검색<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div>
+        <h3 class="menu-title">AI 금융 메이트 <small>전문 영역 바로가기</small></h3>
+        <div id="areas-all" class="areas"></div>
+        <h3 class="menu-title">자주 쓰는 메뉴</h3>
+        <div class="menu-grid">
+          <button data-demo>조회</button><button data-demo>이체</button><button data-demo>환전</button>
+          <button data-demo>모임통장</button><button data-demo>대출</button><button data-demo>인증센터</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 하단 탭 -->
+    <nav class="tabbar" id="tabbar">
+      <button class="tb on" data-screen="home">
+        <svg viewBox="0 0 24 24"><path d="M4 11 12 4l8 7v9h-5v-5h-6v5H4z"/></svg><span>홈</span></button>
+      <button class="tb" data-screen="products">
+        <svg viewBox="0 0 24 24"><rect x="5" y="7" width="14" height="13" rx="2"/><path d="M9 7a3 3 0 0 1 6 0"/></svg><span>상품</span></button>
+      <button class="tb" data-screen="benefits">
+        <svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="10" rx="1.5"/><path d="M12 10v10M4 14h16M12 10s-1-5-4-5-1 5 4 5Zm0 0s1-5 4-5 1 5-4 5Z"/></svg><span>혜택</span></button>
+      <button class="tb" data-screen="all">
+        <svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></svg><span>전체</span></button>
+    </nav>
+
+    <!-- 떠 있는 메이트 버튼 -->
+    <button class="fab" id="fab" aria-label="iM your mate 열기">
+      <img id="fab-img" alt=""><span class="fab-dot"></span>
+    </button>
+
+    <!-- ================= iM your mate 대화 화면 ================= -->
+    <section id="screen-chat" class="screen chat hidden">
+      <header class="subbar">
+        <button class="icon-btn" id="chat-back" aria-label="뒤로">
+          <svg viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6"/></svg>
+        </button>
         <img id="top-avatar" class="top-avatar" alt="">
         <div class="top-text">
-          <div id="top-name" class="top-name"></div>
+          <div id="top-name" class="top-name">iM your mate</div>
           <div id="top-sub" class="top-sub"></div>
         </div>
         <span id="engine" class="engine"></span>
-        <button id="change-mate" class="change-mate" title="일상 메이트 바꾸기">메이트 변경</button>
+        <button id="change-mate" class="change-mate">메이트 변경</button>
       </header>
-      <nav class="tabs">
-        <button class="tab active" data-view="chat">대화창</button>
-        <button class="tab" data-view="lounge">전문 영역 모아보기</button>
-      </nav>
 
-      <div id="view-chat" class="view">
-        <div id="messages" class="messages" aria-live="polite"></div>
-        <div id="chips" class="chips"></div>
-        <form id="composer" class="composer" autocomplete="off">
-          <input id="input" type="text" placeholder="메시지를 입력하세요" maxlength="500">
-          <button id="send" type="submit" aria-label="보내기">➤</button>
-        </form>
+      <!-- 일상 메이트 고르기 (첫 진입) -->
+      <div id="onboarding" class="onboarding hidden">
+        <p class="ob-eyebrow">iM your mate</p>
+        <h1 class="ob-title">매일 수다 떨<br>내 일상 메이트를 골라줘</h1>
+        <p class="ob-sub">고른 메이트가 평소 대화를 맡고, 전문 상담이 필요할 땐<br>다른 메이트를 불러줄지 먼저 물어봐요.</p>
+        <div id="mate-picker" class="mate-picker"></div>
+        <p class="ob-foot">AI 메이트예요 · 대화 중 개인정보는 자동으로 가려져요</p>
       </div>
 
-      <div id="view-lounge" class="view hidden">
-        <div class="lounge">
-          <div class="board">
-            <div class="board-title">진행 중 과업 보드</div>
-            <ul id="board-list" class="board-list"><li class="muted">아직 챙길 항목이 없어요</li></ul>
+      <div id="main" class="main hidden">
+        <nav class="line-tabs">
+          <button class="tab active" data-view="chat">대화창</button>
+          <button class="tab" data-view="lounge">전문 영역 모아보기</button>
+        </nav>
+        <button id="back-daily" class="specialist-bar hidden"></button>
+
+        <div id="view-chat" class="view">
+          <div id="messages" class="messages" aria-live="polite"></div>
+          <div id="chips" class="chips"></div>
+          <form id="composer" class="composer" autocomplete="off">
+            <input id="input" type="text" placeholder="메이트에게 메시지 보내기" maxlength="500">
+            <button id="send" type="submit" aria-label="보내기">
+              <svg viewBox="0 0 24 24"><path d="M5 12h13m-6-6 6 6-6 6"/></svg>
+            </button>
+          </form>
+        </div>
+
+        <div id="view-lounge" class="view hidden">
+          <div class="lounge">
+            <div class="panel flat">
+              <div class="panel-head"><h2>진행 중 과업 보드</h2></div>
+              <ul id="board-list" class="board-list"><li class="muted">아직 챙길 항목이 없어요</li></ul>
+            </div>
+            <div id="areas" class="areas"></div>
           </div>
-          <div id="areas" class="areas"></div>
         </div>
       </div>
     </section>
+
     <!-- 일상 메이트 변경 시트 -->
     <div id="mate-sheet" class="sheet-backdrop hidden">
       <div class="sheet" role="dialog" aria-label="일상 메이트 바꾸기">
@@ -60,8 +208,11 @@
         <p class="sheet-sub">대화 기록과 과업 보드는 그대로 남아요.</p>
         <div id="sheet-list" class="mate-picker"></div>
         <button id="sheet-close" class="btn ghost sheet-close">닫기</button>
+        <button id="new-chat" class="new-chat">대화 새로 시작하기</button>
       </div>
     </div>
+
+    <div id="toast" class="toast hidden"></div>
   </div>
   <script src="/app.js"></script>
 </body>
