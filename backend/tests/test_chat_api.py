@@ -1,0 +1,252 @@
+import json
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app.characters.registry import josa, load_registry
+from app.config import Settings
+from app.llm.base import TurnContext
+from app.llm.demo import DemoGenerator
+from app.llm.gemini import GeminiGenerator
+from app.main import create_app, typing_ms
+from app.schemas import Domain, RouteDecision
+
+FAST = dict(llm_provider="demo", typing_min_ms=0, typing_ms_per_char=0, typing_max_ms=0)
+
+
+@pytest.fixture
+def client():
+    return TestClient(create_app(Settings(**FAST), generator=DemoGenerator(), serve_frontend=False))
+
+
+class Chat:
+    def __init__(self, client, daily_mate="woody"):
+        self.c, self.sid, self.daily = client, None, daily_mate
+
+    def __call__(self, message="", **kw):
+        r = self.c.post("/api/chat", json={"message": message, "session_id": self.sid,
+                                           "daily_mate": self.daily, **kw})
+        assert r.status_code == 200, r.text
+        body = r.json()
+        self.sid = body["session_id"]
+        return body
+
+
+# ---------- 설정 ----------
+
+def test_josa():
+    assert josa("iM꺽정", "이가") == "iM꺽정이"
+    assert josa("단디 선배", "이랑") == "단디 선배랑"
+    assert josa("iM꺽정", "이랑") == "iM꺽정이랑"
+
+
+def test_areas_follow_role_plan():
+    reg = load_registry()
+    assert reg.owner_of(Domain.CREDIT) == "ttokdi"      # A
+    assert reg.owner_of(Domain.SPENDING) == "dandi"     # B
+    assert reg.owner_of(Domain.ASSET) == "woody"        # C
+    assert reg.owner_of(Domain.SECURITY) == "kkeokjeong"  # D
+    assert reg.owner_of(Domain.SMALLTALK) is None and reg.owner_of(Domain.DAILY_MONEY) is None
+
+
+# ---------- 일상 메이트 ----------
+
+def test_any_character_can_be_daily_mate(client):
+    for cid in ("dandi", "ttokdi", "woody", "kkeokjeong"):
+        body = Chat(client, cid)("오늘 야근 힘들어")
+        assert body["active_character"] == cid and body["mode"] == "daily"
+        assert body["turn"]["tool_call"] is None and body["offer"] is None
+
+
+def test_daily_money_handled_by_daily_mate_with_tool(client):
+    body = Chat(client, "dandi")("분기 1번 보는 친구 축의금 얼마가 적당해?")
+    assert body["active_character"] == "dandi" and body["offer"] is None
+    assert body["turn"]["tool_call"]["name"] == "quick_transfer"
+    assert body["turn"]["tool_call"]["requires_confirmation"] is True
+
+
+# ---------- opt-in 제안 ----------
+
+def test_specialist_topic_offers_instead_of_switching(client):
+    body = Chat(client, "kkeokjeong")("자취방 만기인데 이사 갈까?")
+    assert body["active_character"] == "kkeokjeong" and body["handoff"] is None
+    assert body["offer"]["to_character"] == "ttokdi" and body["offer"]["area"] == "A"
+    assert body["offer"]["label"] == "똑디 선배랑 같이 보기"
+
+
+def test_accept_offer_switches_with_bridge_and_answers_original_question(client):
+    chat = Chat(client, "kkeokjeong")
+    chat("다음 달 오사카 3박 4일 얼마 들까?")
+    body = chat(accept_offer=True)
+    h = body["handoff"]
+    assert (h["from_character"], h["to_character"], h["reason"]) == ("kkeokjeong", "dandi", "accepted")
+    assert h["bridge"]["sticker_id"].startswith("kkeokjeong_")     # 나가는 쪽 말투·스티커
+    assert body["mode"] == "specialist" and body["active_character"] == "dandi"
+    assert len(body["turn"]["reply_bubbles"]) == 2                  # 받는 쪽 인사 + 본론
+    assert "DCC" in body["turn"]["reply_bubbles"][1]                # 제안 당시 질문(여행)에 답함
+
+
+def test_decline_stops_reoffering_same_area(client):
+    chat = Chat(client, "woody")
+    assert chat("자취방 만기인데 이사 갈까?")["offer"]
+    body = chat(decline_offer=True)
+    assert body["offer"] is None and any("재권유 안 함" in n for n in body["guardrail_notes"])
+    again = chat("신용점수 괜찮나?")
+    assert again["offer"] is None and again["active_character"] == "woody"
+    # 다른 영역은 여전히 제안 가능
+    assert chat("자취방 계약서 괜찮나?")["offer"]["area"] == "D"
+
+
+def test_ignoring_offer_counts_as_decline(client):
+    chat = Chat(client, "woody")
+    chat("카드값이 왜 이래?")
+    body = chat("아 몰라 오늘 날씨 좋다")
+    assert any("넘김" in n for n in body["guardrail_notes"])
+    assert chat("카드값 또 많이 나왔네")["offer"] is None
+
+
+def test_imminent_signal_is_urgent_even_if_suppressed(client):
+    chat = Chat(client, "dandi")
+    chat("자취방 계약서 괜찮나?")
+    chat(decline_offer=True)
+    body = chat("이 택배 링크 눌러도 돼?")
+    assert body["offer"]["urgent"] is True and body["offer"]["to_character"] == "kkeokjeong"
+
+
+def test_smalltalk_in_specialist_mode_stays(client):
+    chat = Chat(client, "woody")
+    chat(target_character="ttokdi")
+    body = chat("고마워!")
+    assert body["active_character"] == "ttokdi" and body["handoff"] is None and body["offer"] is None
+
+
+# ---------- 모아보기·바톤터치 ----------
+
+def test_lounge_direct_entry_greets_with_quick_tasks(client):
+    body = Chat(client, "woody")(target_character="ttokdi")
+    assert body["handoff"]["reason"] == "direct" and body["mode"] == "specialist"
+    assert body["turn"]["suggested_replies"][0] == load_registry()["ttokdi"].quick_tasks[0]
+    assert body["turn"]["handoff_cta"] == "none"
+
+
+def test_baton_touch_a_to_d_and_back(client):
+    chat = Chat(client, "woody")
+    chat(target_character="ttokdi")
+    offered = chat("전세대출 받으려는데 집주인이 계약서 사인해도 되냐고 재촉해")
+    assert offered["offer"]["to_character"] == "kkeokjeong" and offered["offer"]["urgent"]
+    at_d = chat(accept_offer=True)
+    assert at_d["active_character"] == "kkeokjeong" and at_d["return_to"] == "ttokdi"
+    back = chat(target_character="ttokdi")
+    assert back["handoff"]["reason"] == "return" and back["return_to"] is None
+    assert "마저" in back["handoff"]["bridge"]["bubble"]
+    assert back["turn"]["handoff_cta"] == "oneshot"
+
+
+def test_back_to_daily_chat(client):
+    chat = Chat(client, "dandi")
+    chat(target_character="kkeokjeong")
+    body = chat(target_character="dandi")
+    assert body["mode"] == "daily" and body["handoff"]["reason"] == "daily"
+    assert body["handoff"]["bridge"] is None
+
+
+def test_fraud_damage_forces_d_without_offer(client):
+    body = Chat(client, "dandi")("택배 문자 링크 눌렀어")
+    assert body["active_character"] == "kkeokjeong" and body["handoff"]["reason"] == "risk"
+    assert body["turn"]["handoff_cta"] == "report_112"
+
+
+# ---------- 보안·한도 ----------
+
+def test_pii_never_stored_or_echoed(client):
+    chat = Chat(client)
+    body = chat("내 계좌 110-123-456789 잔액 확인해줘")
+    assert "456789" not in json.dumps(body, ensure_ascii=False)
+    assert "pii:account" in body["route"]["risk_tags"]
+
+
+def test_request_needs_content(client):
+    assert client.post("/api/chat", json={"message": ""}).status_code == 422
+
+
+def test_quota_blocks_then_share_unlocks():
+    app = create_app(Settings(**FAST, quota_enabled=True, quota_base=1, quota_share_bonus=2),
+                     generator=DemoGenerator(), serve_frontend=False)
+    c = TestClient(app)
+    chat = Chat(c)
+    chat("안녕")
+    assert c.post("/api/chat", json={"message": "또 안녕", "session_id": chat.sid}).status_code == 429
+    assert c.post(f"/api/sessions/{chat.sid}/share").json()["quota_left"] == 2
+    assert chat("또 안녕")["quota_left"] == 1
+
+
+# ---------- 입력 중(...) 스트림 ----------
+
+def _events(raw: str) -> list[tuple[str, dict]]:
+    out = []
+    for block in raw.strip().split("\n\n"):
+        lines = dict(line.split(": ", 1) for line in block.split("\n"))
+        out.append((lines["event"], json.loads(lines["data"])))
+    return out
+
+
+def test_stream_typing_order_on_handoff(client):
+    with client.stream("POST", "/api/chat/stream",
+                       json={"message": "택배 문자 링크 눌렀어", "daily_mate": "woody"}) as r:
+        events = _events(r.read().decode())
+    names = [e for e, _ in events]
+    assert names == ["session", "typing", "bridge", "typing", "turn", "done"]
+    assert events[1][1]["character"] == "woody"          # 나가는 메이트가 먼저 입력 중
+    assert events[3][1]["character"] == "kkeokjeong"     # 받는 메이트가 이어서 입력 중
+    assert events[4][1]["active_character"] == "kkeokjeong"
+
+
+def test_stream_plain_turn(client):
+    with client.stream("POST", "/api/chat/stream", json={"message": "오늘 야근 힘들어"}) as r:
+        names = [e for e, _ in _events(r.read().decode())]
+    assert names == ["session", "typing", "turn", "done"]
+
+
+def test_typing_duration_bounds():
+    s = Settings()
+    assert typing_ms("짧", s) == s.typing_min_ms
+    assert typing_ms("길" * 1000, s) == s.typing_max_ms
+
+
+# ---------- Gemini 요청 형태 (네트워크 없이 MockTransport) ----------
+
+@pytest.mark.anyio
+async def test_gemini_request_uses_structured_output():
+    seen = {}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen["url"] = str(req.url)
+        seen["key"] = req.headers.get("x-goog-api-key")
+        seen["body"] = json.loads(req.content)
+        out = {"action_narration": "캐리어를 끌며", "sticker_id": "dandi_alert",
+               "reply_bubbles": ["DCC 꺼!"], "suggested_replies": ["다음"],
+               "tool_call": {"name": "none"}, "checklist_add": None, "chemi_delta": 1, "handoff_cta": "none"}
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": json.dumps(out)}]}}]})
+
+    gen = GeminiGenerator("test-key", "gemini-2.5-flash",
+                          client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    reg = load_registry()
+    ctx = TurnContext(character=reg["dandi"], user_text="오사카 환전", history=[],
+                      route=RouteDecision(domain=Domain.SPENDING, confidence=1.0),
+                      names={c.id: c.name for c in reg.all()}, mode="specialist")
+    turn = await gen.generate_turn(ctx)
+
+    assert "gemini-2.5-flash:generateContent" in seen["url"]
+    assert seen["key"] == "test-key" and "key=" not in seen["url"]   # 키는 URL 이 아니라 헤더로
+    cfg = seen["body"]["generationConfig"]
+    assert cfg["responseMimeType"] == "application/json"
+    assert set(cfg["responseSchema"]["properties"]["sticker_id"]["enum"]) == set(reg["dandi"].stickers)
+    assert "quick_transfer" in cfg["responseSchema"]["properties"]["tool_call"]["properties"]["name"]["enum"]
+    assert "전문 역할" in seen["body"]["system_instruction"]["parts"][0]["text"]
+    assert turn.sticker_id == "dandi_alert" and turn.tool_call is None
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"

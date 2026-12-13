@@ -1,0 +1,153 @@
+"""API·LLM 공용 스키마.
+
+MateTurn 은 아키텍처 L3 의 'Structured Output JSON 강제 스키마'에 해당한다.
+LLM 은 자유 텍스트 대신 이 형태로만 답하고, 프론트는 필드별로 렌더링한다.
+"""
+from __future__ import annotations
+
+from enum import Enum
+from typing import Literal
+
+from pydantic import BaseModel, Field, model_validator
+
+CharacterId = Literal["woody", "dandi", "ttokdi", "kkeokjeong"]
+CHARACTER_IDS: tuple[str, ...] = ("dandi", "ttokdi", "woody", "kkeokjeong")
+
+ToolName = Literal[
+    "none",
+    "quick_transfer",      # 축의금 등 원탭 퀵이체 (금액·문구 채워서)
+    "moim_account",        # AI 모임통장 개설·초대 / 정산
+    "emergency_box_save",  # 참았음 저축 → 비상금박스
+    "balance_fill",        # 오픈뱅킹 타행 잔액 채우기
+    "set_goal",            # 목표 적금 설정
+    "oneshot_limit_check", # 원샷 한도조회 (A)
+]
+CtaName = Literal["none", "oneshot", "legal_aid", "report_112"]
+ChatMode = Literal["daily", "specialist"]
+
+
+class Domain(str, Enum):
+    """대화 분야. 'A~D 전문 영역'과 '공통 일상 메이트'가 다루는 영역으로 나뉜다."""
+    SMALLTALK = "smalltalk"      # 순수 수다·공감·금융 용어 통역 → 일상 메이트, 금융 버튼 없음
+    DAILY_MONEY = "daily_money"  # 축의금·회비·충동소비·고정비 체크 → 일상 메이트가 직접
+    CREDIT = "credit"            # A 대출·신용·주거자금
+    SPENDING = "spending"        # B 소비·청년혜택·여행
+    ASSET = "asset"              # C 자산·저축·보험
+    SECURITY = "security"        # D 계약 검증·사기 방어·보안
+
+
+SPECIALIST_DOMAINS = (Domain.CREDIT, Domain.SPENDING, Domain.ASSET, Domain.SECURITY)
+AREA_CODE = {Domain.CREDIT: "A", Domain.SPENDING: "B", Domain.ASSET: "C", Domain.SECURITY: "D"}
+
+
+# ---------- L3 구조화 출력 ----------
+
+class ToolCall(BaseModel):
+    name: ToolName = "none"
+    summary: str = ""
+    # 전금법·'Agent 2단계 승인': 자금 이동·개설은 항상 본인 확인 후 실행
+    requires_confirmation: bool = True
+
+
+class MateTurn(BaseModel):
+    action_narration: str = ""
+    sticker_id: str
+    reply_bubbles: list[str] = Field(min_length=1, max_length=2)
+    suggested_replies: list[str] = Field(default_factory=list, max_length=3)
+    tool_call: ToolCall | None = None
+    checklist_add: str | None = None
+    chemi_delta: int = Field(0, ge=-2, le=3)
+    handoff_cta: CtaName = "none"
+
+
+class BridgeLine(BaseModel):
+    """다른 캐릭터에게 넘길 때, 나가는 캐릭터가 하는 한마디."""
+    action_narration: str = ""
+    bubble: str
+    sticker_id: str
+
+
+# ---------- L2 라우팅 결과 ----------
+
+class RouteDecision(BaseModel):
+    domain: Domain
+    confidence: float = Field(ge=0.0, le=1.0)
+    source: Literal["rule", "llm", "forced", "carry"] = "rule"
+    scores: dict[str, float] = Field(default_factory=dict)
+    risk_tags: list[str] = Field(default_factory=list)
+
+
+# ---------- API ----------
+
+class ChatRequest(BaseModel):
+    message: str = Field("", max_length=2000)
+    session_id: str | None = None
+    # 새 세션일 때 사용자가 고른 일상 메이트
+    daily_mate: CharacterId = "woody"
+    # 직전 브릿지 제안에 대한 응답
+    accept_offer: bool = False
+    decline_offer: bool = False
+    # '전문 영역 모아보기' 1탭 직행 / 바톤터치 복귀 / 일상 대화창 복귀
+    target_character: CharacterId | None = None
+
+    @model_validator(mode="after")
+    def _need_something(self) -> "ChatRequest":
+        if not (self.message.strip() or self.accept_offer or self.decline_offer or self.target_character):
+            raise ValueError("message, accept_offer, decline_offer, target_character 중 하나는 필요함")
+        if self.accept_offer and self.decline_offer:
+            raise ValueError("accept_offer 와 decline_offer 는 동시에 보낼 수 없음")
+        return self
+
+
+class HandoffOffer(BaseModel):
+    """'필요하면 같이 볼까?' 수준의 opt-in 제안. 사용자가 수락해야 전환된다."""
+    to_character: CharacterId
+    area: str               # A~D
+    area_name: str
+    label: str              # 수락 버튼 문구
+    urgent: bool = False    # D 영역 위험 신호 (서명·클릭 직전)
+
+
+class HandoffEvent(BaseModel):
+    from_character: CharacterId
+    to_character: CharacterId
+    reason: Literal["accepted", "direct", "return", "daily", "risk"]
+    bridge: BridgeLine | None = None   # 일상 대화창 복귀 등은 대사 없이 전환
+
+
+class ChatResponse(BaseModel):
+    session_id: str
+    mode: ChatMode
+    active_character: CharacterId
+    daily_mate: CharacterId
+    handoff: HandoffEvent | None = None
+    turn: MateTurn
+    offer: HandoffOffer | None = None
+    return_to: CharacterId | None = None   # 바톤터치 복귀 대상 (A→D→A)
+    route: RouteDecision
+    guardrail_notes: list[str] = Field(default_factory=list)
+    quota_left: int | None = None
+    engine: str
+
+
+class CharacterPublic(BaseModel):
+    id: CharacterId
+    name: str
+    title: str
+    tone: str
+    area: str
+    area_name: str
+    domains: list[Domain]
+    quick_tasks: list[str]   # 모아보기 카드에 노출할 대표 과업
+    stickers: list[str]
+
+
+class SessionView(BaseModel):
+    session_id: str
+    mode: ChatMode
+    daily_mate: CharacterId
+    active_character: CharacterId
+    return_stack: list[str]
+    checklist: list[str]
+    chemi: dict[str, int]
+    quota_left: int | None

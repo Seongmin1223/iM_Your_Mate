@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>iM your mate</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="phone">
+    <!-- 일상 메이트 고르기 (첫 진입) -->
+    <section id="onboarding" class="onboarding">
+      <p class="ob-eyebrow">iM your mate</p>
+      <h1 class="ob-title">매일 수다 떨<br>내 일상 메이트를 골라줘</h1>
+      <p class="ob-sub">고른 메이트가 평소 대화를 맡고, 전문 상담이 필요할 땐<br>다른 메이트를 불러줄지 먼저 물어봐요.</p>
+      <div id="mate-picker" class="mate-picker"></div>
+      <p class="ob-foot">AI 메이트예요 · 대화 중 개인정보는 자동으로 가려져요</p>
+    </section>
+
+    <!-- 메인 -->
+    <section id="main" class="main hidden">
+      <header class="topbar">
+        <button id="back-daily" class="back hidden" aria-label="일상 대화창으로">‹</button>
+        <img id="top-avatar" class="top-avatar" alt="">
+        <div class="top-text">
+          <div id="top-name" class="top-name"></div>
+          <div id="top-sub" class="top-sub"></div>
+        </div>
+        <span id="engine" class="engine"></span>
+      </header>
+      <nav class="tabs">
+        <button class="tab active" data-view="chat">대화창</button>
+        <button class="tab" data-view="lounge">전문 영역 모아보기</button>
+      </nav>
+
+      <div id="view-chat" class="view">
+        <div id="messages" class="messages" aria-live="polite"></div>
+        <div id="chips" class="chips"></div>
+        <form id="composer" class="composer" autocomplete="off">
+          <input id="input" type="text" placeholder="메시지를 입력하세요" maxlength="500">
+          <button id="send" type="submit" aria-label="보내기">➤</button>
+        </form>
+      </div>
+
+      <div id="view-lounge" class="view hidden">
+        <div class="lounge">
+          <div class="board">
+            <div class="board-title">진행 중 과업 보드</div>
+            <ul id="board-list" class="board-list"><li class="muted">아직 챙길 항목이 없어요</li></ul>
+          </div>
+          <div id="areas" class="areas"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>

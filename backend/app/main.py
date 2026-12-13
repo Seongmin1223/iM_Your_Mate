@@ -1,0 +1,160 @@
+"""FastAPI 진입점. 실행: uvicorn app.main:app --reload (backend 폴더에서)
+
+- POST /api/chat         : 한 번에 응답 (테스트·서버 간 호출용)
+- POST /api/chat/stream  : SSE 로 typing → bridge → typing → turn 순서 전달 (앱 화면용)
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from pathlib import Path
+from typing import Any, AsyncIterator
+
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+from fastapi.staticfiles import StaticFiles
+
+from .characters.registry import CharacterRegistry, load_registry
+from .config import Settings
+from .gateway.quota import can_chat, quota_left
+from .llm.base import TurnGenerator
+from .llm.demo import DemoGenerator
+from .orchestration.orchestrator import Orchestrator, TurnResult
+from .schemas import CharacterPublic, ChatRequest, ChatResponse, SessionView
+from .session import SessionState, SessionStore
+
+FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
+QUOTA_MESSAGE = "오늘 체험 대화를 다 썼어요. 친구에게 공유하면 2회 더 대화할 수 있어요."
+
+
+def build_generator(settings: Settings) -> TurnGenerator:
+    if settings.resolved_provider == "gemini":
+        from .llm.gemini import GeminiGenerator
+        return GeminiGenerator(settings.gemini_api_key, settings.gemini_model, settings.llm_timeout_sec)
+    return DemoGenerator()
+
+
+def typing_ms(text: str, settings: Settings) -> int:
+    """'입력 중' 표시를 최소 몇 ms 보여줄지. 실제 LLM 이 더 오래 걸리면 그만큼 자연히 길어진다."""
+    return max(settings.typing_min_ms, min(settings.typing_max_ms, len(text) * settings.typing_ms_per_char))
+
+
+def _sse(event: str, data: Any) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def create_app(settings: Settings | None = None, generator: TurnGenerator | None = None,
+               registry: CharacterRegistry | None = None, serve_frontend: bool = True) -> FastAPI:
+    settings = settings or Settings.from_env()
+    registry = registry or load_registry()
+    generator = generator or build_generator(settings)
+    fallback = DemoGenerator() if generator.is_live else None
+    orchestrator = Orchestrator(settings, registry, generator, fallback=fallback)
+    store = SessionStore()
+
+    app = FastAPI(title="iM your mate API", version="0.2.0")
+    app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins,
+                       allow_methods=["*"], allow_headers=["*"])
+
+    def view(state: SessionState) -> SessionView:
+        return SessionView(session_id=state.id, mode=state.mode,
+                           daily_mate=state.daily_mate,  # type: ignore[arg-type]
+                           active_character=state.active_character,  # type: ignore[arg-type]
+                           return_stack=list(state.return_stack), checklist=state.checklist,
+                           chemi=state.chemi, quota_left=quota_left(state, settings))
+
+    def to_response(state: SessionState, r: TurnResult) -> ChatResponse:
+        return ChatResponse(
+            session_id=state.id, mode=r.mode,  # type: ignore[arg-type]
+            active_character=r.active,  # type: ignore[arg-type]
+            daily_mate=state.daily_mate,  # type: ignore[arg-type]
+            handoff=r.handoff, turn=r.turn, offer=r.offer,
+            return_to=r.return_to,  # type: ignore[arg-type]
+            route=r.route, guardrail_notes=r.notes, quota_left=quota_left(state, settings), engine=r.engine,
+        )
+
+    def open_session(req: ChatRequest) -> SessionState:
+        state = store.get_or_create(req.session_id, req.daily_mate)
+        if not can_chat(state, settings):
+            raise HTTPException(status_code=429, detail=QUOTA_MESSAGE)
+        return state
+
+    @app.get("/api/health")
+    async def health() -> dict:
+        return {"ok": True, "engine": generator.mode}
+
+    @app.get("/api/characters", response_model=list[CharacterPublic])
+    async def characters() -> list[CharacterPublic]:
+        return [c.public() for c in registry.all()]
+
+    @app.post("/api/chat", response_model=ChatResponse)
+    async def chat(req: ChatRequest) -> ChatResponse:
+        state = open_session(req)
+        return to_response(state, await orchestrator.run_turn(state, req))
+
+    @app.post("/api/chat/stream")
+    async def chat_stream(req: ChatRequest) -> StreamingResponse:
+        state = open_session(req)
+        queue: asyncio.Queue[tuple[str, dict[str, Any]]] = asyncio.Queue()
+
+        async def emit(event: str, data: dict[str, Any]) -> None:
+            await queue.put((event, data))
+
+        async def work() -> None:
+            try:
+                result = await orchestrator.run_turn(state, req, emit)
+                await queue.put(("turn", to_response(state, result).model_dump(mode="json")))
+            except Exception as e:  # 스트림 도중 오류도 이벤트로 알린다
+                await queue.put(("error", {"detail": str(e)[:200]}))
+            finally:
+                await queue.put(("done", {}))
+
+        async def events() -> AsyncIterator[str]:
+            task = asyncio.create_task(work())
+            typing_since = time.monotonic()
+            try:
+                yield _sse("session", {"session_id": state.id})
+                while True:
+                    event, data = await queue.get()
+                    if event == "typing":
+                        typing_since = time.monotonic()
+                    elif event in ("bridge", "turn"):
+                        text = (data["bridge"]["bubble"] if event == "bridge"
+                                else " ".join(data["turn"]["reply_bubbles"]))
+                        remain = typing_ms(text, settings) / 1000 - (time.monotonic() - typing_since)
+                        if remain > 0:
+                            await asyncio.sleep(remain)
+                    yield _sse(event, data)
+                    if event == "done":
+                        break
+            finally:
+                if not task.done():
+                    task.cancel()
+
+        return StreamingResponse(events(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    @app.get("/api/sessions/{session_id}", response_model=SessionView)
+    async def get_session(session_id: str) -> SessionView:
+        state = store.get(session_id)
+        if not state:
+            raise HTTPException(status_code=404, detail="세션 없음")
+        return view(state)
+
+    @app.post("/api/sessions/{session_id}/share", response_model=SessionView)
+    async def share(session_id: str) -> SessionView:
+        state = store.get(session_id)
+        if not state:
+            raise HTTPException(status_code=404, detail="세션 없음")
+        state.shares += 1
+        return view(state)
+
+    if serve_frontend and FRONTEND_DIR.is_dir():
+        app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
+
+    return app
+
+
+app = create_app()

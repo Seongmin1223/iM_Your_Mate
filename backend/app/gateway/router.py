@@ -1,0 +1,156 @@
+"""L2 Intent & Risk 라우터.
+
+1차: 키워드 가중치 룰 (빠르고, 비용 0, 결과 설명 가능)
+2차: 룰 신뢰도가 낮을 때만 LLM 분류기로 보정 (실제 LLM 연결 시)
+
+분야는 '역할 정리 및 분담 기획안(12.11)'의 4축 + 공통 일상 메이트를 따른다.
+  A 빌리는 돈·신용(credit) / B 나가는 돈(spending) / C 모으는 돈(asset) / D 계약·사기 방어(security)
+  일상 메이트: 순수 수다·용어 통역(smalltalk), 축의금·회비·충동소비·고정비(daily_money)
+"""
+from __future__ import annotations
+
+import re
+from typing import Awaitable, Callable
+
+from ..schemas import Domain, RouteDecision
+
+D = Domain
+# 키워드 -> (분야, 가중치). 긴 키워드부터 소비하므로 '전세대출'은 '전세'로 이중 집계되지 않는다.
+KEYWORDS: dict[str, tuple[Domain, float]] = {
+    # A 대출·신용·주거자금
+    "전세자금대출": (D.CREDIT, 4), "전세대출": (D.CREDIT, 4), "월세대출": (D.CREDIT, 3), "주택청약": (D.CREDIT, 4),
+    "마이너스통장": (D.CREDIT, 3), "금리인하": (D.CREDIT, 3), "신용점수": (D.CREDIT, 3), "중도상환": (D.CREDIT, 3),
+    "대출": (D.CREDIT, 3), "대환": (D.CREDIT, 3), "마통": (D.CREDIT, 3), "dsr": (D.CREDIT, 3), "청약": (D.CREDIT, 3),
+    "버팀목": (D.CREDIT, 3), "디딤돌": (D.CREDIT, 3), "한도": (D.CREDIT, 2), "금리": (D.CREDIT, 2),
+    "심사": (D.CREDIT, 2), "신용": (D.CREDIT, 2), "보증금": (D.CREDIT, 2), "이사": (D.CREDIT, 3), "자취방": (D.CREDIT, 1),
+    "캐피탈": (D.CREDIT, 2), "전세": (D.CREDIT, 1), "할부": (D.CREDIT, 1),
+    # B 소비·청년혜택·여행
+    "여행자보험": (D.SPENDING, 4), "해외여행": (D.SPENDING, 4), "카드혜택": (D.SPENDING, 4), "마이태그": (D.SPENDING, 4),
+    "세액공제": (D.SPENDING, 3), "연말정산": (D.SPENDING, 3), "청년월세": (D.SPENDING, 3), "제휴카드": (D.SPENDING, 3),
+    "환전": (D.SPENDING, 4), "워홀": (D.SPENDING, 4), "dcc": (D.SPENDING, 4), "환율": (D.SPENDING, 3),
+    "지원금": (D.SPENDING, 3), "이사비": (D.SPENDING, 3), "여행": (D.SPENDING, 3), "항공권": (D.SPENDING, 2),
+    "교통비": (D.SPENDING, 2), "혜택": (D.SPENDING, 2), "실적": (D.SPENDING, 2), "카드값": (D.SPENDING, 3),
+    "지출": (D.SPENDING, 2), "소비": (D.SPENDING, 2), "카드": (D.SPENDING, 1),
+    # C 자산·저축·보험
+    "예적금담보": (D.ASSET, 4), "중도해지": (D.ASSET, 4), "예담대": (D.ASSET, 4), "irp": (D.ASSET, 4),
+    "isa": (D.ASSET, 4), "재예치": (D.ASSET, 3), "적금": (D.ASSET, 3), "주식": (D.ASSET, 3), "투자": (D.ASSET, 3),
+    "펀드": (D.ASSET, 3), "etf": (D.ASSET, 3), "목돈": (D.ASSET, 3), "예금": (D.ASSET, 2), "해지": (D.ASSET, 2),
+    "만기": (D.ASSET, 2), "연금": (D.ASSET, 2), "보험": (D.ASSET, 2), "파킹": (D.ASSET, 2), "저축": (D.ASSET, 2),
+    # D 계약 검증·사기 방어·보안
+    "전세사기": (D.SECURITY, 5), "보이스피싱": (D.SECURITY, 4), "명의도용": (D.SECURITY, 4), "근로계약": (D.SECURITY, 3),
+    "연봉계약": (D.SECURITY, 3), "보증보험": (D.SECURITY, 3), "안전계좌": (D.SECURITY, 4), "대포통장": (D.SECURITY, 4),
+    "지연이체": (D.SECURITY, 3), "이체한도": (D.SECURITY, 2), "확정일자": (D.SECURITY, 2), "전입신고": (D.SECURITY, 2),
+    "계약서": (D.SECURITY, 3), "스미싱": (D.SECURITY, 4), "피싱": (D.SECURITY, 4), "특약": (D.SECURITY, 3),
+    "근저당": (D.SECURITY, 3), "사기": (D.SECURITY, 3), "검찰": (D.SECURITY, 3), "해킹": (D.SECURITY, 3),
+    "등기부": (D.SECURITY, 2), "집주인": (D.SECURITY, 2), "임대인": (D.SECURITY, 2), "금감원": (D.SECURITY, 2),
+    "원격": (D.SECURITY, 2), "수상한": (D.SECURITY, 2), "의심": (D.SECURITY, 2), "가계약금": (D.SECURITY, 2),
+    "링크": (D.SECURITY, 2), "서명": (D.SECURITY, 2), "보안": (D.SECURITY, 2), "택배": (D.SECURITY, 1),
+    "문자": (D.SECURITY, 1), "도장": (D.SECURITY, 1), "중개사": (D.SECURITY, 1),
+    # 공통 일상 메이트가 직접 처리하는 생활 속 돈 문제
+    "축의금": (D.DAILY_MONEY, 4), "조의금": (D.DAILY_MONEY, 4), "부조금": (D.DAILY_MONEY, 4), "더치페이": (D.DAILY_MONEY, 4),
+    "n빵": (D.DAILY_MONEY, 4), "살까": (D.DAILY_MONEY, 4), "지를까": (D.DAILY_MONEY, 4), "경조사": (D.DAILY_MONEY, 3),
+    "모임통장": (D.DAILY_MONEY, 3), "데이트통장": (D.DAILY_MONEY, 3), "회비": (D.DAILY_MONEY, 3), "정산": (D.DAILY_MONEY, 3),
+    "자동이체": (D.DAILY_MONEY, 3), "고정비": (D.DAILY_MONEY, 3), "잔액": (D.DAILY_MONEY, 3), "통장 괜찮": (D.DAILY_MONEY, 4), "나가는데": (D.DAILY_MONEY, 2),
+    "사도 될까": (D.DAILY_MONEY, 3), "동호회": (D.DAILY_MONEY, 2), "용돈": (D.DAILY_MONEY, 2), "송금": (D.DAILY_MONEY, 2),
+    "충동": (D.DAILY_MONEY, 2), "생활비": (D.DAILY_MONEY, 2), "월급": (D.DAILY_MONEY, 1),
+}
+_KEYWORD_RE = re.compile("|".join(re.escape(k) for k in sorted(KEYWORDS, key=len, reverse=True)))
+# 키워드로 못 잡는 패턴형 신호 ('3박 4일' → 여행 예산)
+PATTERNS: list[tuple[re.Pattern[str], Domain, float]] = [
+    (re.compile(r"\d+\s*박\s*\d+\s*일"), D.SPENDING, 3),
+]
+
+# 사기 단서 (계약 검증 키워드와 구분) + 이미 피해가 난 정황
+_FRAUD_RE = re.compile(r"(피싱|스미싱|사기|링크|문자|검찰|금감원|안전계좌|원격|대포통장|택배|해킹|명의도용|수상|의심)")
+_DAMAGE_RE = re.compile(r"(보냈|송금했|이체했|입금했|깔았|설치했|눌렀|알려줬|넘겨줬)")
+# 서명·클릭 '직전' 신호 → D 제안을 긴급으로
+_IMMINENT_RE = re.compile(r"(눌러도|클릭해도|사인해도|서명해도|도장 찍어도|사인할까|서명할까|찍을까|보내도 돼|입금해도)")
+# 금융 용어 통역 ('DSR이 뭐야?') → 일상 메이트가 2줄로 풀어줌, 전문 제안 안 함
+_TERM_Q_RE = re.compile(r"(뭐야|뭐예요|뭐에요|뭐임|뭔데|무슨 뜻|뜻이 뭐|가 뭐지|이 뭐지)\s*\??\s*$")
+
+MIN_SCORE = 2.0  # 최고 점수가 이보다 낮으면 잡담으로 본다
+
+LlmClassifier = Callable[[str], Awaitable[tuple[Domain, float] | None]]
+
+
+def has_damage(text: str) -> bool:
+    return bool(_DAMAGE_RE.search(text))
+
+
+def has_fraud_signal(text: str) -> bool:
+    return bool(_FRAUD_RE.search(text))
+
+
+def score(text: str) -> dict[Domain, float]:
+    scores: dict[Domain, float] = {}
+    for m in _KEYWORD_RE.finditer(text.lower()):
+        domain, w = KEYWORDS[m.group(0)]
+        scores[domain] = scores.get(domain, 0.0) + w
+    for pattern, domain, w in PATTERNS:
+        if pattern.search(text):
+            scores[domain] = scores.get(domain, 0.0) + w
+    return scores
+
+
+def rule_route(text: str) -> RouteDecision:
+    lowered = text.lower()
+    scores = score(text)
+    ranked = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)
+    top_domain, top = ranked[0] if ranked else (Domain.SMALLTALK, 0.0)
+    second = ranked[1][1] if len(ranked) > 1 else 0.0
+
+    if top < MIN_SCORE:
+        domain, conf = Domain.SMALLTALK, 0.5 if top == 0 else 0.4
+    else:
+        margin = (top - second) / top
+        conf = min(1.0, top / 4) * (0.5 + 0.5 * margin)
+        domain = top_domain
+
+    risk: list[str] = []
+    fraud = has_fraud_signal(lowered)
+    if fraud and has_damage(lowered):
+        # '링크 눌렀어', '문자 보고 앱 깔았어' → 단서가 약해도 바로 D
+        risk.append("fraud_damage")
+        domain, conf = Domain.SECURITY, max(conf, 0.7)
+    elif _IMMINENT_RE.search(lowered) and (fraud or domain == Domain.SECURITY):
+        risk.append("imminent")
+        domain, conf = Domain.SECURITY, max(conf, 0.7)
+    elif len(text) <= 30 and _TERM_Q_RE.search(text) and domain != Domain.DAILY_MONEY:
+        risk.append("term_explain")
+        domain, conf = Domain.SMALLTALK, 0.6
+
+    if domain == Domain.CREDIT:
+        risk.append("high_impact_credit")
+
+    return RouteDecision(
+        domain=domain,
+        confidence=round(conf, 3),
+        source="rule",
+        scores={d.value: s for d, s in scores.items()},
+        risk_tags=risk,
+    )
+
+
+async def route(
+    text: str,
+    *,
+    classifier: LlmClassifier | None = None,
+    llm_below: float = 0.55,
+) -> RouteDecision:
+    decision = rule_route(text)
+    # 키워드가 조금이라도 걸렸지만 애매할 때만 LLM 에 물어본다 (순수 잡담·위험 신호엔 호출 안 함)
+    fixed = {"fraud_damage", "imminent", "term_explain"} & set(decision.risk_tags)
+    if classifier and decision.scores and not fixed and decision.confidence < llm_below:
+        try:
+            result = await classifier(text)
+        except Exception:
+            result = None
+        if result:
+            domain, conf = result
+            risk = [r for r in decision.risk_tags if r != "high_impact_credit"]
+            if domain == Domain.CREDIT:
+                risk.append("high_impact_credit")
+            decision = decision.model_copy(update={
+                "domain": domain, "confidence": round(conf, 3), "source": "llm", "risk_tags": risk,
+            })
+    return decision

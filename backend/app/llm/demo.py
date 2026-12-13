@@ -1,0 +1,261 @@
+"""API 키 없이 돌아가는 목업 생성기. 발표·오프라인 시연과 테스트에 쓴다.
+
+라우팅·제안·전환은 오케스트레이터가 이미 정했으므로, 여기서는 '선택된 캐릭터가 무슨 말을 할지'만 고른다.
+금액은 실제 계좌 데이터가 아닌 시연용 예시다.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from ..characters.registry import Character, fill_names, split_narration
+from ..schemas import SPECIALIST_DOMAINS, BridgeLine, Domain, MateTurn, ToolCall
+from .base import TurnContext
+
+
+@dataclass(frozen=True)
+class Canned:
+    keywords: tuple[str, ...]
+    turn: MateTurn
+
+
+def _t(narr: str, sticker: str, bubble: str, replies: list[str], **kw) -> MateTurn:
+    return MateTurn(action_narration=narr, sticker_id=sticker, reply_bubbles=[bubble],
+                    suggested_replies=replies, **kw)
+
+
+# ---------- 전문 영역 (A~D) ----------
+
+SPECIALIST: dict[str, list[Canned]] = {
+    "ttokdi": [
+        Canned(("마통", "마이너스", "dsr", "할부"), _t(
+            "손가락을 딱 튕기며 핵심을 짚는다", "ttokdi_scan",
+            "맞아! 안 쓰고 0원으로 비워 둔 마이너스통장도 '약정 한도 전체'가 부채로 잡혀서 한도가 확 줄어 보일 수 있어. "
+            "심사 전에 안 쓰는 마통 정리부터 체크하자. 진짜 한도와 금리는 공식 원샷한도조회에서 확인해야 해!",
+            ["마통 정리는 어떻게 해?", "할부도 DSR에 들어가?", "원샷한도조회 해볼래"],
+            checklist_add="안 쓰는 마이너스통장 한도 정리", handoff_cta="oneshot", chemi_delta=1)),
+        Canned(("신용점수", "신용"), _t(
+            "태블릿에 그래프를 띄우며", "ttokdi_scan",
+            "신용점수는 ① 카드값·통신비 연체 0 ② 체크카드 꾸준히 쓰기 ③ 통신비·건보료 납부내역 제출로 올릴 수 있어. "
+            "점수가 오르면 지금 대출 금리인하요구권도 써볼 수 있어!",
+            ["납부내역 제출은 어디서 해?", "금리인하요구권이 뭐야?", "대환하면 이득이야?"],
+            checklist_add="통신비·건보료 납부내역 신용평가사 제출")),
+        Canned(("청약",), _t(
+            "체크리스트를 착착 넘기며", "ttokdi_scan",
+            "청약은 ① 무주택 기간 ② 부양가족 ③ 통장 가입 기간으로 가점이 정해져. "
+            "2030은 가점보다 특별공급·추첨제 물량을 노리는 게 현실적이야. 통장부터 일찍 만들어 두는 게 제일 중요해!",
+            ["주택청약종합저축 만들래", "특별공급 자격 알려줘", "가점 계산해줘"])),
+    ],
+    "dandi": [
+        Canned(("환전", "여행", "dcc", "워홀", "2박", "3박", "4박", "5박"), _t(
+            "캐리어를 끌고 신나게 등장", "dandi_alert",
+            "해외에선 결제할 때 '원화로 결제할래?'(DCC) 나오면 무조건 거절하고 현지 통화로 결제해! 수수료가 3~8% 붙거든. "
+            "환전은 비대면으로 미리 받아두면 우대율이 좋아. 일정이랑 예산 알려주면 환전액 딱 짜줄게!",
+            ["3박 4일 예산 50만 원이야", "여행자 보험도 들어야 해?", "트래블 카드 vs 환전 뭐가 나아?"],
+            checklist_add="해외 결제 시 원화결제(DCC) 차단", chemi_delta=1)),
+        Canned(("지원금", "청년월세", "이사비", "교통비"), _t(
+            "눈을 반짝이며 지원금 리스트를 펼친다", "dandi_alert",
+            "오 이거 놓치면 손해야! 거주지랑 소득 기준만 맞으면 청년월세 지원, 이사비, 교통비 환급까지 받을 수 있어. "
+            "사는 지역이랑 대략 소득만 알려주면 받을 수 있는 거 쫙 뽑아줄게!",
+            ["대구 살고 연봉 3천이야", "청년월세 지원 조건 알려줘", "받으면 어느 통장으로 들어와?"])),
+        Canned(("세액공제", "연말정산", "월세"), _t(
+            "빨간 펜으로 동그라미를 친다", "dandi_glasses",
+            "월세 세액공제는 무주택·총급여 기준만 맞으면 월세의 15~17%를 돌려받을 수 있어! "
+            "계좌이체 내역이랑 임대차계약서 사본만 있으면 돼. 집주인 동의 없어도 되는 거 알지?",
+            ["이체확인증은 어디서 떼?", "확정일자 꼭 있어야 해?", "작년 것도 받을 수 있어?"],
+            checklist_add="월세 계좌이체 내역·임대차계약서 사본 준비")),
+    ],
+    "woody": [
+        Canned(("중도해지", "깨", "해지", "급한"), _t(
+            "새싹이 바짝 서며 태블릿을 꽉 쥔다", "woody_awake",
+            "엇, 잠깐만. 만기 얼마 안 남은 적금을 깨면 우대금리가 통째로 날아갈 수 있어. "
+            "급한 돈이면 해지 대신 예적금 담보대출로 잠깐 빌리는 게 나을 때가 많아. 손해 차이 같이 비교해 보자.",
+            ["예담대가 뭐야?", "얼마나 손해인지 비교해줘", "그냥 해지할래"], chemi_delta=1)),
+        Canned(("만기", "재예치", "파킹"), _t(
+            "예산 노트에 세 갈래 길을 그린다", "woody_bell",
+            "만기 자금은 ① 그대로 재예치 ② 파킹통장에 잠깐 ③ ISA로 옮겨 굴리기, 세 가지로 볼 수 있어. "
+            "언제 쓸 돈인지가 제일 중요해. 1년 안에 쓸 거면 ①이나 ②가 마음 편해.",
+            ["1년 안엔 안 쓸 거야", "ISA가 뭐야?", "IRP도 같이 볼래"])),
+        Canned(("보험",), _t(
+            "돋보기로 보험 증권을 천천히 넘긴다", "woody_wizard",
+            "보유 보험을 모아 보면 실손이 겹치거나, 정작 필요한 보장이 비어 있는 경우가 많아. "
+            "마이데이터로 불러오는 데 동의해 주면 중복이랑 공백만 쉬운 말로 정리해 줄게.",
+            ["동의할게, 불러와 줘", "실손 중복이면 어떻게 해?", "다음에 할게"])),
+        Canned(("투자", "주식", "isa", "etf", "펀드"), _t(
+            "새싹을 쓰다듬으며 차분하게", "woody_wizard",
+            "첫 투자는 세금 혜택이 있는 ISA 계좌로 시작하면 좋아. 작게, 꾸준히가 원칙이야. "
+            "실제 계좌 개설은 iM증권 화면에서 하게 되는데, 동의하면 지금까지 얘기 요약해서 연결해 줄게.",
+            ["iM증권으로 연결해줘", "얼마부터 시작해?", "ETF가 뭐야?"])),
+    ],
+    "kkeokjeong": [
+        Canned(("끊었", "끊고", "112", "대표번호"), _t(
+            "민트 방패를 번쩍 치켜들며", "kkeokjeong_shield",
+            "크으! 완벽한 방어일세! 링크 안 누르고 직접 끊고 공식 번호로 확인하는 게 최고의 방패지! "
+            "자, 2라운드! 집주인이 '오늘 안에 가계약금 안 보내면 딴 사람 준다'며 등기부도 안 보여준다면 어쩌겠는가?",
+            ["등기부부터 보여달라고 한다", "일단 보낸다", "부모님께 물어본다"], chemi_delta=3)),
+        Canned(("링크", "문자", "택배", "피싱", "스미싱", "검찰", "안전계좌"), _t(
+            "머리를 양손으로 감싸 쥐며 경악한다", "kkeokjeong_shock",
+            "멈추게! 택배·기관 사칭 문자의 링크는 누르는 순간 악성 앱이 깔릴 수 있네! "
+            "① 링크 절대 클릭 금지 ② 택배사·기관 공식 앱이나 대표번호로 직접 확인, 이 두 가지를 뼈에 새기라!",
+            ["벌써 눌렀으면 어떡해?", "진짜 택배인지 어떻게 알아?", "스파링 한 판 해보자!"],
+            checklist_add="출처 모를 문자 링크는 누르지 말고 공식 채널로 확인")),
+        Canned(("근로계약", "연봉계약", "첫 출근"), _t(
+            "팔짱을 끼고 계약서를 훑는다", "kkeokjeong_suspect",
+            "첫 출근 축하하네! 고용부 표준근로계약서 기준으로 ① 임금·지급일 ② 근로시간·휴게 ③ 수습 기간 감액 조건, "
+            "이 세 가지가 적혀 있는지부터 보게. 빠졌으면 회사에 '이 부분 적어주실 수 있나요?' 하고 물어보면 되네.",
+            ["수습 때 월급 깎아도 돼?", "포괄임금제가 뭐야?", "급여통장도 정해야 해?"],
+            checklist_add="근로계약서 임금·근로시간·수습 조건 기재 확인")),
+        Canned(("보안", "지연이체", "이체한도", "해킹", "해외결제"), _t(
+            "방패에 자물쇠를 철컥 건다", "kkeokjeong_shield",
+            "좋은 생각일세! '안심 보안 프리셋'으로 ① 지연이체 ② 하루 이체한도 낮추기 ③ 해외결제 차단을 한 번에 걸 수 있네. "
+            "적용은 자네가 직접 확인 버튼을 눌러야 되니 걱정 말게!",
+            ["셋 다 걸어줘", "지연이체가 뭐야?", "여행 갈 땐 어떻게 풀어?"])),
+    ],
+}
+
+SPECIALIST_DEFAULT: dict[str, MateTurn] = {
+    "ttokdi": _t("체크리스트 태블릿을 펼쳐 보이며", "ttokdi_scan",
+                 "전세자금은 ① 소득·보증금으로 상담 ② 월세 vs 전세 주거비 비교 ③ 계약서 검사는 iM꺽정 ④ 원샷한도조회 순서로 가자. "
+                 "진짜 한도와 금리는 내 감이 아니라 공식 원샷한도조회에서 확인해야 해.",
+                 ["연봉 3,500에 보증금 1억이야", "월세랑 전세 뭐가 나아?", "원샷한도조회 해볼래"],
+                 handoff_cta="oneshot"),
+    "dandi": _t("영수증 더미를 뒤적이며", "dandi_glasses",
+                "카드값이 갑자기 늘었다면 보통 구독료·배달·간편결제 자동결제가 범인이야! "
+                "최근 3개월 소비를 보면 지금 패턴에 딱 맞는 #마이태그 혜택 조합을 짜줄 수 있어.",
+                ["소비 내역 불러와서 봐줘", "구독료 정리하고 싶어", "혜택 좋은 카드 비교해줘"]),
+    "woody": _t("저축 노트에 새싹 도장을 찍으며", "woody_wizard",
+                "목표부터 심어두자. 금액이랑 기한만 정하면 매달 얼마씩 모으면 되는지 같이 맞춰볼게.",
+                ["6개월에 300만 원 모을래", "전세자금 목표 세울래", "지금 얼마 모였어?"],
+                tool_call=ToolCall(name="set_goal", summary="저축 목표 설정 (금액·기한 입력 필요)")),
+    "kkeokjeong": _t("돋보기를 들이대며 눈을 가늘게 뜬다", "kkeokjeong_suspect",
+                     "계약서는 공공 표준계약서와 대조해서 보세! 우선 ① 계약자가 등기부상 집주인 본인인지 "
+                     "② 잔금일 당일 근저당 말소 특약이 있는지 ③ 보증보험 가입 불가 시 계약금 반환 특약이 있는지, 세 가지부터 확인하게. "
+                     "(법적 효력 판단이 아니라 표준계약서 기준 확인 항목일세)",
+                     ["근저당 말소 특약 문구 알려줘", "등기부 보는 법 알려줘", "계약서 사진 올릴게"],
+                     checklist_add="계약자=등기부 소유자, 근저당 말소·보증보험 특약 확인"),
+}
+
+SPECIALIST_ACK: dict[str, str] = {
+    "dandi": "헤헤 별말씀! 또 막히면 바로 불러, 같이 뚫어줄게!",
+    "ttokdi": "천만에! 다음 단계도 필요하면 바로 말해.",
+    "woody": "응, 언제든. 천천히 해도 괜찮아.",
+    "kkeokjeong": "하하! 고맙긴! 또 수상한 거 오면 바로 가져오게!",
+}
+
+# ---------- 공통 일상 메이트 ----------
+
+DAILY_MONEY: list[tuple[tuple[str, ...], str, ToolCall | None, list[str]]] = [
+    (("축의금", "조의금", "부조금", "경조사"),
+     "분기에 한 번 보는 사이면 5만 원, 식사까지 하면 10만 원 선이 무난해. "
+     "송금 문구는 '결혼 진심으로 축하해! 행복하게 잘 살아 🎉' 어때?",
+     ToolCall(name="quick_transfer", summary="축의금 50,000원 · 문구 채워서 퀵이체"),
+     ["10만 원으로 할래", "문구 더 센스있게", "밥은 안 먹을 것 같아"]),
+    (("회비", "동호회", "더치페이", "정산", "n빵", "모임통장", "데이트통장"),
+     "15명이면 구장비랑 공값 나눠서 1인 월 2~3만 원 선이 보통이야. "
+     "모임통장 하나 만들어서 자동으로 걷으면 총무가 훨씬 편해져.",
+     ToolCall(name="moim_account", summary="AI 모임통장 개설·멤버 초대"),
+     ["모임통장 만들어줘", "안 낸 사람 알림도 돼?", "커플통장도 돼?"]),
+    (("살까", "지를까", "사도 될까", "충동"),
+     "이번 달 남은 생활비로 보면 살짝 빠듯해. 그래도 오래 갖고 싶던 거면 사도 괜찮아! "
+     "대신 참으면 그 돈 비상금박스에 '참았음 저축'으로 넣어두자.",
+     ToolCall(name="emergency_box_save", summary="참았음 저축 180,000원 → 비상금박스"),
+     ["참을게, 저축해줘", "그래도 살래!", "생활비 얼마 남았어?"]),
+    (("잔액", "고정비", "자동이체", "통장 괜찮", "나가는데", "생활비"),
+     "이번 주 나갈 월세랑 카드값을 합치면 잔액보다 조금 많아 보여. "
+     "부족한 만큼만 다른 은행 통장에서 채워둘까?",
+     ToolCall(name="balance_fill", summary="타행 계좌에서 부족분 채우기 (본인 인증)"),
+     ["응 채워줘", "얼마나 모자라?", "이번 달 고정비 정리해줘"]),
+]
+
+TERMS: dict[str, str] = {
+    "dsr": "DSR은 1년 소득 중에 모든 대출 원리금 갚는 데 쓰는 비율이야. 월급 100 중에 40 넘게 빚 갚는 데 쓰면 은행이 더 빌려주기 어려워져.",
+    "대항력": "대항력은 집주인이 바뀌어도 '나 여기 계속 살 권리 있어요' 하고 버틸 수 있는 힘이야. 전입신고하고 실제로 살면 다음 날부터 생겨.",
+    "dcc": "DCC는 해외에서 카드 결제를 원화로 바꿔주는 서비스인데, 편해 보여도 수수료가 3~8% 붙어. 현지 통화로 결제하는 게 이득이야.",
+    "isa": "ISA는 예금·펀드·주식을 한 바구니에 담아 굴리면서 세금을 깎아주는 절세 통장이야. 3년은 묶어둬야 혜택이 커.",
+    "예담대": "예담대는 내 예금·적금을 담보로 잠깐 빌리는 대출이야. 적금을 안 깨고 급한 불을 끌 수 있어.",
+}
+
+OFFER_EMPATHY: dict[Domain, str] = {
+    Domain.CREDIT: "이사랑 신용 고민, 은근 계속 신경 쓰이지.",
+    Domain.SPENDING: "카드값이랑 여행 예산, 미리 잡아두면 마음이 훨씬 편하지.",
+    Domain.ASSET: "급할 때 적금부터 생각나는 거 완전 당연해.",
+    Domain.SECURITY: "어, 그건 그냥 넘기면 안 될 수도 있어.",
+}
+URGENT_STICKER = {"dandi": "dandi_panic", "ttokdi": "ttokdi_sweat", "woody": "woody_awake",
+                  "kkeokjeong": "kkeokjeong_shock"}
+
+
+def _line(text: str) -> tuple[str, str]:
+    return split_narration(text)
+
+
+class DemoGenerator:
+    is_live = False
+    mode = "demo"
+
+    async def generate_turn(self, ctx: TurnContext) -> MateTurn:
+        turn = self._pick(ctx).model_copy(deep=True)
+        if ctx.handoff_from and ctx.intro_hint and ctx.situation == "chat":
+            narr, intro = _line(ctx.intro_hint)
+            turn.reply_bubbles = [intro, turn.reply_bubbles[0]]
+            turn.action_narration = narr or turn.action_narration
+        return turn
+
+    def _pick(self, ctx: TurnContext) -> MateTurn:
+        c, text = ctx.character, ctx.user_text.lower()
+
+        if ctx.situation == "entry":
+            narr, line = _line(c.entry_line)
+            return _t(narr, c.default_sticker, line, list(c.quick_tasks[:3]))
+        if ctx.situation == "welcome_back":
+            narr, line = _line(c.welcome_back)
+            return _t(narr, c.default_sticker, line, ["오늘 있었던 일 들어줄래?", "이번 달 돈 좀 정리해줘"])
+        if ctx.situation == "offer" and ctx.offer_to:
+            narr, opener = _line(c.daily_opener)
+            empathy = ("서명이나 클릭은 한 번 하면 되돌리기 어려워." if ctx.offer_urgent
+                       else OFFER_EMPATHY.get(ctx.route.domain, opener))
+            _, offer = _line(ctx.offer_hint or "")
+            sticker = URGENT_STICKER[c.id] if ctx.offer_urgent else c.default_sticker
+            return MateTurn(action_narration=narr, sticker_id=sticker, reply_bubbles=[empathy, offer])
+
+        # 본인 전문 영역 (전문 모드이거나, 일상 메이트가 마침 그 영역 담당일 때)
+        if ctx.in_own_area:
+            for item in SPECIALIST.get(c.id, []):
+                if any(k in text for k in item.keywords):
+                    return item.turn
+            return SPECIALIST_DEFAULT[c.id]
+
+        if ctx.route.domain == Domain.DAILY_MONEY:
+            narr, opener = _line(c.daily_opener)
+            for keys, body, tool, replies in DAILY_MONEY:
+                if any(k in text for k in keys):
+                    return MateTurn(action_narration=narr, sticker_id=c.default_sticker,
+                                    reply_bubbles=[opener, body], suggested_replies=replies, tool_call=tool)
+
+        if "term_explain" in ctx.route.risk_tags:
+            for term, body in TERMS.items():
+                if term in text:
+                    return _t("손가락을 하나 세우며", c.default_sticker, body,
+                              ["예시로 더 쉽게", "그럼 나한테 해당돼?", "다른 용어도 물어볼래"])
+
+        if ctx.route.domain in SPECIALIST_DOMAINS:
+            # 다른 전문 영역 주제지만 제안을 쉬는 중 → 가볍게만 답하고 다시 권하지 않는다
+            narr, opener = _line(c.daily_opener)
+            return MateTurn(action_narration=narr, sticker_id=c.default_sticker, reply_bubbles=[
+                "그건 상황마다 달라서 숫자 몇 개만 보면 금방 정리돼. 나중에 필요해지면 그때 같이 자세히 보자!"],
+                suggested_replies=["알겠어", "다른 얘기 할래"])
+
+        if ctx.mode == "specialist":
+            # 전문 모드에서 '고마워' 같은 잡담, 또는 다른 영역인데 제안을 안 하기로 한 경우
+            if ctx.route.domain == Domain.SMALLTALK:
+                return _t("", c.default_sticker, SPECIALIST_ACK[c.id], ["다른 것도 물어볼래", "일상 대화로 돌아갈래"])
+            return SPECIALIST_DEFAULT[c.id]
+
+        narr, line = _line(c.daily_touch)
+        return _t(narr, c.default_sticker, line, ["오늘 있었던 일 들어줄래?", "이번 달 돈 좀 정리해줘", "금융 용어 하나 물어볼래"])
+
+    async def generate_bridge(self, frm: Character, to: Character, user_text: str) -> BridgeLine:
+        narr, bubble = split_narration(fill_names(frm.bridge_out[0], to=to.name))
+        return BridgeLine(action_narration=narr, bubble=bubble, sticker_id=frm.bridge_sticker)
+
+    async def classify(self, text: str) -> tuple[Domain, float] | None:
+        return None

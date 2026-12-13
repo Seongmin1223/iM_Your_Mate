@@ -1,0 +1,274 @@
+"""한 턴의 전체 흐름: L2 진입 통제 → 전환/제안 판단 → L3 생성 → L4 가드레일 → L5 상태 갱신.
+
+'역할 정리 및 분담 기획안(12.11)' 원칙
+- 기본은 사용자가 고른 '일상 메이트' 대화창. 순수 수다·용어 통역·생활 속 돈 고민은 일상 메이트가 직접.
+- 전문 영역(A~D) 신호가 잡히면 자동 전환하지 않고, 공감 후 '같이 볼래?' 제안(opt-in)만 한다.
+  수락하면 전환, 거절하거나 무시하고 다른 말을 하면 그 영역은 일정 턴 동안 다시 권하지 않는다.
+- '전문 영역 모아보기'에서 1탭으로 들어오면 바로 전문 메이트 (direct).
+- 전문 → 전문 바톤터치 (예: A 전세대출 중 D 계약서 검사) 후에는 원래 메이트로 복귀할 수 있다 (return).
+- 예외: 이미 사기 피해 정황이면 제안 없이 바로 D 로 전환 (risk).
+"""
+from __future__ import annotations
+
+import logging
+import random
+from dataclasses import dataclass
+from typing import Any, Awaitable, Callable
+
+from ..characters.registry import Character, CharacterRegistry, fill_names, josa, split_narration
+from ..config import Settings
+from ..gateway.pii import mask_pii
+from ..gateway.router import has_damage, has_fraud_signal, route
+from ..guardrail.filters import apply_guardrails
+from ..llm.base import Situation, TurnContext, TurnGenerator
+from ..schemas import (
+    SPECIALIST_DOMAINS, BridgeLine, ChatRequest, Domain, HandoffEvent, HandoffOffer, MateTurn, RouteDecision,
+)
+from ..session import Message, PendingOffer, SessionState
+
+log = logging.getLogger(__name__)
+
+# SSE 로 프론트에 흘려보내는 진행 이벤트 ('typing' → 입력 중 ... 표시)
+EventSink = Callable[[str, dict[str, Any]], Awaitable[None]]
+
+DECLINE_DEFAULT_TEXT = "괜찮아, 지금은 됐어"
+
+
+@dataclass
+class TurnResult:
+    active: str
+    mode: str
+    handoff: HandoffEvent | None
+    turn: MateTurn
+    offer: HandoffOffer | None
+    return_to: str | None
+    route: RouteDecision
+    notes: list[str]
+    engine: str
+
+
+@dataclass
+class _Switch:
+    to: str
+    reason: str            # accepted | direct | return | daily | risk
+    with_bridge: bool = True
+
+
+class Orchestrator:
+    def __init__(self, settings: Settings, registry: CharacterRegistry, generator: TurnGenerator,
+                 fallback: TurnGenerator | None = None, rng: random.Random | None = None) -> None:
+        self.settings = settings
+        self.registry = registry
+        self.generator = generator
+        self.fallback = fallback
+        self.rng = rng or random.Random()
+
+    # ---------- 판단 ----------
+
+    def _switch_for_request(self, state: SessionState, req: ChatRequest,
+                            pending: PendingOffer | None) -> _Switch | None:
+        target = req.target_character
+        if target:
+            if target == state.daily_mate and (state.mode == "specialist" or target != state.active_character):
+                return _Switch(target, "daily", with_bridge=False)
+            if target == state.active_character:
+                return None
+            if state.return_stack and target == state.return_stack[-1]:
+                return _Switch(target, "return")
+            return _Switch(target, "direct")
+        if req.accept_offer and pending:
+            return _Switch(pending.offer.to_character, "accepted")
+        return None
+
+    def _risk_switch(self, state: SessionState, decision: RouteDecision) -> _Switch | None:
+        if "fraud_damage" not in decision.risk_tags:
+            return None
+        owner = self.registry.owner_of(Domain.SECURITY)
+        return _Switch(owner, "risk") if owner and owner != state.active_character else None
+
+    def _offer_for(self, state: SessionState, decision: RouteDecision) -> HandoffOffer | None:
+        if decision.domain not in SPECIALIST_DOMAINS:
+            return None
+        owner_id = self.registry.owner_of(decision.domain)
+        if not owner_id or owner_id == state.active_character:
+            return None
+        urgent = "imminent" in decision.risk_tags
+        if not urgent:
+            if decision.confidence < self.settings.handoff_threshold or state.offer_suppressed(decision.domain):
+                return None
+        owner = self.registry[owner_id]
+        return HandoffOffer(
+            to_character=owner_id,  # type: ignore[arg-type]
+            area=owner.area,
+            area_name=owner.area_name,
+            label=f"{josa(owner.name, '이랑')} 같이 보기",
+            urgent=urgent,
+        )
+
+    # ---------- 생성 ----------
+
+    async def _bridge(self, frm: Character, to: Character, user_text: str, returning: bool = False) -> BridgeLine:
+        if self.settings.bridge_mode == "llm" and self.generator.is_live:
+            try:
+                line = await self.generator.generate_bridge(frm, to, user_text)
+                line.sticker_id = frm.valid_sticker(line.sticker_id)
+                return line
+            except Exception as e:  # 전환 대사는 실패해도 템플릿으로 충분
+                log.warning("bridge 생성 실패, 템플릿 사용: %s", e)
+        template = frm.bridge_return if returning else frm.bridge_template(to.id, self.rng)
+        narr, bubble = split_narration(fill_names(template, to=to.name))
+        return BridgeLine(action_narration=narr, bubble=bubble, sticker_id=frm.bridge_sticker)
+
+    async def _generate(self, ctx: TurnContext) -> tuple[MateTurn, str, str | None]:
+        try:
+            return await self.generator.generate_turn(ctx), self.generator.mode, None
+        except Exception as e:
+            if not self.fallback:
+                raise
+            log.warning("LLM 호출 실패, 목업 응답으로 대체: %s", e)
+            return await self.fallback.generate_turn(ctx), f"{self.fallback.mode} (fallback)", str(e)[:160]
+
+    @staticmethod
+    def _summary(state: SessionState, user_text: str) -> str:
+        """넘겨줄 맥락. 최근 사용자 발화 2개 (이미 마스킹된 값)."""
+        recent_user = [m.text for m in state.history if m.role == "user"]
+        if user_text and (not recent_user or recent_user[-1] != user_text):
+            recent_user.append(user_text)
+        return " / ".join(recent_user[-2:])[:300]
+
+    # ---------- 한 턴 ----------
+
+    async def run_turn(self, state: SessionState, req: ChatRequest, emit: EventSink | None = None) -> TurnResult:
+        async def send(event: str, data: dict[str, Any]) -> None:
+            if emit:
+                await emit(event, data)
+
+        notes: list[str] = []
+        pending = state.pending_offer
+        message = req.message.strip()
+        if req.decline_offer and not message:
+            message = DECLINE_DEFAULT_TEXT
+
+        # 1) 제안 처리: 수락이 아니면 거절·무시로 보고 그 영역은 쉬게 한다
+        if pending and not req.accept_offer:
+            state.suppress(pending.domain, self.settings.offer_cooldown_turns)
+            notes.append(f"{pending.offer.area} 영역 제안을 {'거절' if req.decline_offer else '넘김'} → "
+                         f"{self.settings.offer_cooldown_turns}턴 동안 재권유 안 함")
+        state.pending_offer = None
+
+        # 2) L2: 마스킹 + 라우팅 (수락 시에는 제안 당시 발화를 이어서 답한다)
+        carried = pending if (req.accept_offer and pending) else None
+        masked = mask_pii(message)
+        user_text = masked.text or (carried.user_text if carried else "")
+        if carried and not masked.text:
+            decision = RouteDecision(domain=carried.domain, confidence=1.0, source="carry")
+        elif user_text:
+            classifier = self.generator.classify if self.generator.is_live else None
+            decision = await route(user_text, classifier=classifier, llm_below=self.settings.llm_classify_below)
+        else:
+            decision = RouteDecision(domain=Domain.SMALLTALK, confidence=1.0, source="forced")
+        if masked.found:
+            decision.risk_tags.extend(f"pii:{k}" for k in masked.found)
+            notes.insert(0, f"개인정보로 보이는 값({', '.join(masked.found)})을 가리고 전달함")
+        # D 와 사기 얘기 중이면 '돈 보냈어'만 와도 피해 정황으로 본다
+        recent_text = " ".join(m.text for m in state.recent(2))
+        if (Domain.SECURITY in self.registry[state.active_character].domains and has_damage(user_text)
+                and has_fraud_signal(recent_text + " " + user_text)
+                and "fraud_damage" not in decision.risk_tags):
+            decision.risk_tags.append("fraud_damage")
+
+        # 3) 전환 판단
+        switch = self._switch_for_request(state, req, pending) or self._risk_switch(state, decision)
+        prev_id = state.active_character
+        handoff: HandoffEvent | None = None
+        handoff_from: Character | None = None
+        situation: Situation = "chat"
+
+        if switch:
+            frm, to = self.registry[prev_id], self.registry[switch.to]
+            bridge = None
+            if switch.with_bridge and switch.to != prev_id:
+                await send("typing", {"character": prev_id})
+                bridge = await self._bridge(frm, to, user_text, returning=switch.reason == "return")
+                await send("bridge", {"from_character": prev_id, "to_character": switch.to,
+                                      "reason": switch.reason, "bridge": bridge.model_dump()})
+            handoff = HandoffEvent(from_character=prev_id, to_character=switch.to,  # type: ignore[arg-type]
+                                   reason=switch.reason, bridge=bridge)  # type: ignore[arg-type]
+            handoff_from = frm if bridge else None
+
+            if switch.reason == "daily":
+                state.mode, state.return_stack = "daily", []
+                situation = "chat" if message else "welcome_back"
+            else:
+                if switch.reason == "return":
+                    state.return_stack.pop()
+                elif state.mode == "specialist" and prev_id != switch.to:
+                    state.return_stack.append(prev_id)
+                state.mode = "specialist"
+                if switch.reason == "direct" and not message:
+                    situation = "entry"
+            state.active_character = switch.to
+
+        char = self.registry[state.active_character]
+
+        # 4) 전환이 없으면, 다른 전문 영역 신호에 대해 opt-in 제안을 할지
+        offer = None if switch else self._offer_for(state, decision)
+        if offer:
+            situation = "offer"
+
+        ctx = TurnContext(
+            character=char,
+            user_text=user_text if situation not in ("entry", "welcome_back") else "",
+            history=state.recent(self.settings.history_turns),
+            route=decision,
+            names={c.id: c.name for c in self.registry.all()},
+            mode=state.mode,
+            situation=situation,
+            handoff_from=handoff_from if situation == "chat" else None,
+            handoff_summary=self._summary(state, user_text) if handoff_from else None,
+            intro_hint=(fill_names(char.intro_template(self.rng), frm=handoff_from.name)
+                        if handoff_from and situation == "chat" else None),
+            offer_to=self.registry[offer.to_character] if offer else None,
+            offer_hint=(fill_names(char.offer_template(offer.urgent, self.rng),
+                                   to=self.registry[offer.to_character].name) if offer else None),
+            offer_urgent=bool(offer and offer.urgent),
+            checklist=state.checklist,
+        )
+        if situation in ("entry", "welcome_back"):
+            # 입장 인사는 그 캐릭터 본인 영역 기준으로 쓴다
+            ctx.route = RouteDecision(domain=char.domains[0] if situation == "entry" else Domain.SMALLTALK,
+                                      confidence=1.0, source="forced")
+        elif switch and switch.reason in ("accepted", "direct", "return") and decision.domain not in char.domains:
+            # 전문 메이트로 넘어왔으면 그 메이트 영역 기준으로 답한다 (예: 'D 검사 끝, 다시 A')
+            ctx.route = decision.model_copy(update={"domain": char.domains[0], "source": "carry"})
+
+        await send("typing", {"character": char.id})
+        raw_turn, engine, error = await self._generate(ctx)
+        guarded = apply_guardrails(raw_turn, character=char, route=ctx.route, mode=state.mode,
+                                   offering=offer is not None)
+        notes += guarded.notes
+        if error:
+            notes.append(f"LLM 오류로 목업 응답 사용: {error}")
+        turn = guarded.turn
+        if situation == "entry":
+            turn.handoff_cta = "none"  # 입장 인사에는 실행 버튼을 달지 않는다
+
+        # 5) L5 상태 갱신 (원문이 아닌 마스킹된 텍스트만 저장)
+        if masked.text:
+            state.history.append(Message(role="user", text=masked.text))
+        if handoff and handoff.bridge:
+            state.history.append(Message(role="mate", text=handoff.bridge.bubble, character=prev_id))
+        state.history.append(Message(role="mate", text=" ".join(turn.reply_bubbles), character=char.id))
+        if offer:
+            state.pending_offer = PendingOffer(offer=offer, domain=decision.domain, user_text=user_text,
+                                               turn_index=state.turns_used)
+        if turn.checklist_add and turn.checklist_add not in state.checklist:
+            state.checklist.append(turn.checklist_add)
+        state.add_chemi(char.id, turn.chemi_delta)
+        state.turns_used += 1
+
+        return TurnResult(
+            active=char.id, mode=state.mode, handoff=handoff, turn=turn, offer=offer,
+            return_to=state.return_stack[-1] if state.return_stack else None,
+            route=decision, notes=notes, engine=engine,
+        )
