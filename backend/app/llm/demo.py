@@ -208,6 +208,21 @@ def _line(text: str) -> tuple[str, str]:
     return split_narration(text)
 
 
+# 실제 LLM 호출이 실패했을 때: 엉뚱한 목업 대신 캐릭터 말투로 다시 보내 달라고 한다
+RETRY_LINES: dict[str, tuple[str, str]] = {
+    "dandi": ("머리를 긁적이며", "앗, 방금 신호가 끊겨서 말을 놓쳤어! 한 번만 다시 보내줄래?"),
+    "ttokdi": ("태블릿을 톡톡 두드리며", "어라, 연결이 잠깐 불안정해서 정리를 못 했어. 다시 한 번 보내줄래?"),
+    "woody": ("조용히 고개를 갸웃하며", "미안, 잠깐 연결이 흔들려서 제대로 못 들었어. 다시 말해줄래?"),
+    "kkeokjeong": ("귀를 기울이며", "허허, 바람 소리에 말이 묻혔구먼! 다시 한번 말해 주게!"),
+}
+
+
+def retry_turn(character: Character, user_text: str) -> MateTurn:
+    narr, line = RETRY_LINES.get(character.id, ("", "연결이 잠깐 불안정해. 다시 보내줄래?"))
+    return MateTurn(action_narration=narr, sticker_id=character.default_sticker, reply_bubbles=[line],
+                    suggested_replies=[user_text[:40]] if user_text else [])
+
+
 class DemoGenerator:
     is_live = False
     mode = "demo"
@@ -285,5 +300,5 @@ class DemoGenerator:
         narr, bubble = split_narration(fill_names(frm.bridge_out[0], to=to.name))
         return BridgeLine(action_narration=narr, bubble=bubble, sticker_id=frm.bridge_sticker)
 
-    async def classify(self, text: str) -> tuple[Domain, float] | None:
+    async def classify(self, text: str, context: str = "") -> tuple[Domain, float] | None:
         return None

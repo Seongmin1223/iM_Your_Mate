@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from pathlib import Path
 from typing import Any, AsyncIterator
@@ -25,6 +26,14 @@ from .orchestration.orchestrator import Orchestrator, TurnResult
 from .schemas import CharacterPublic, ChatRequest, ChatResponse, SessionMessage, SessionView
 from .session import MemorySessionStore, SessionState, SessionStore, SqliteSessionStore
 
+# 콘솔에서 LLM 호출 시간·실패 이유를 볼 수 있게 app 로거 출력
+_app_log = logging.getLogger("app")
+if not _app_log.handlers:
+    _h = logging.StreamHandler()
+    _h.setFormatter(logging.Formatter("%(levelname)s:     [%(name)s] %(message)s"))
+    _app_log.addHandler(_h)
+    _app_log.setLevel(logging.INFO)
+
 FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
 QUOTA_MESSAGE = "오늘 체험 대화를 다 썼어요. 친구에게 공유하면 2회 더 대화할 수 있어요."
 
@@ -32,7 +41,8 @@ QUOTA_MESSAGE = "오늘 체험 대화를 다 썼어요. 친구에게 공유하�
 def build_generator(settings: Settings) -> TurnGenerator:
     if settings.resolved_provider == "gemini":
         from .llm.gemini import GeminiGenerator
-        return GeminiGenerator(settings.gemini_api_key, settings.gemini_model, settings.llm_timeout_sec)
+        return GeminiGenerator(settings.gemini_api_key, settings.gemini_model, settings.llm_timeout_sec,
+                               classify_model=settings.classify_model)
     return DemoGenerator()
 
 

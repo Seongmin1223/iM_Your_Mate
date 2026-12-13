@@ -21,6 +21,7 @@ from ..gateway.pii import mask_pii
 from ..gateway.router import has_damage, has_fraud_signal, is_closing, route, wants_daily
 from ..guardrail.filters import apply_guardrails
 from ..llm.base import Situation, TurnContext, TurnGenerator
+from ..llm.demo import retry_turn
 from ..schemas import (
     SPECIALIST_DOMAINS, BridgeLine, ChatRequest, Domain, HandoffEvent, HandoffOffer, MateTurn, RouteDecision,
 )
@@ -137,7 +138,9 @@ class Orchestrator:
             # 일상 메이트 자리 인수인계는 항상 캐릭터별 고정 대사 (짧고 확실하게)
             narr, bubble = split_narration(fill_names(frm.daily_handover, to=to.name))
             return BridgeLine(action_narration=narr, bubble=bubble, sticker_id=frm.bridge_sticker)
-        if self.settings.bridge_mode == "llm" and self.generator.is_live:
+        use_llm = self.settings.bridge_mode == "llm" or (self.settings.bridge_mode == "auto" and self.generator.is_live)
+        # 복귀·인수인계는 짧은 고정 대사가 자연스러워서 템플릿을 쓴다
+        if use_llm and self.generator.is_live and not returning:
             try:
                 line = await self.generator.generate_bridge(frm, to, user_text)
                 line.sticker_id = frm.valid_sticker(line.sticker_id)
@@ -154,8 +157,13 @@ class Orchestrator:
         except Exception as e:
             if not self.fallback:
                 raise
-            log.warning("LLM 호출 실패, 목업 응답으로 대체: %s", e)
-            return await self.fallback.generate_turn(ctx), f"{self.fallback.mode} (fallback)", str(e)[:160]
+            reason = f"{type(e).__name__}: {e}".rstrip(": ")   # ReadTimeout 처럼 메시지가 빈 오류도 종류는 보이게
+            log.warning("LLM 호출 실패 (%s)", reason)
+            if ctx.situation == "chat" and ctx.user_text and not ctx.handoff_from:
+                # 일반 대화: 맥락 없는 목업 대신 '다시 보내줘' + 같은 말 재전송 칩
+                return retry_turn(ctx.character, ctx.user_text), f"{self.fallback.mode} (fallback)", reason[:160]
+            # 입장 인사·전환 직후 첫 답처럼 정해진 흐름은 목업 대사로 이어간다
+            return await self.fallback.generate_turn(ctx), f"{self.fallback.mode} (fallback)", reason[:160]
 
     @staticmethod
     def _summary(state: SessionState, user_text: str) -> str:
@@ -193,7 +201,11 @@ class Orchestrator:
             decision = RouteDecision(domain=carried.domain, confidence=1.0, source="carry")
         elif user_text:
             classifier = self.generator.classify if self.generator.is_live else None
-            decision = await route(user_text, classifier=classifier, llm_below=self.settings.llm_classify_below)
+            context = "\n".join(
+                f"{'사용자' if m.role == 'user' else self.registry[m.character].name if m.character else '메이트'}: {m.text}"
+                for m in state.recent(1))
+            decision = await route(user_text, classifier=classifier, context=context,
+                                   mode=self.settings.classify_mode, llm_below=self.settings.llm_classify_below)
         else:
             decision = RouteDecision(domain=Domain.SMALLTALK, confidence=1.0, source="forced")
         if masked.found:

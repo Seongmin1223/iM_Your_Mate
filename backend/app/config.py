@@ -11,7 +11,8 @@ from dotenv import load_dotenv
 load_dotenv()
 
 Provider = Literal["auto", "gemini", "demo"]
-BridgeMode = Literal["template", "llm"]
+BridgeMode = Literal["auto", "template", "llm"]
+ClassifyMode = Literal["always", "fallback"]
 SessionBackend = Literal["sqlite", "memory"]
 
 DEFAULT_SESSION_DB = str(Path(__file__).resolve().parents[1] / "data" / "sessions.db")
@@ -28,17 +29,21 @@ def _bool(name: str, default: bool) -> bool:
 class Settings:
     llm_provider: Provider = "auto"
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
+    # 매 턴 돌리는 분야 분류는 가볍고 빠른 모델로
+    classify_model: str = "gemini-3.5-flash-lite"
     llm_timeout_sec: float = 25.0
 
     # L2 라우팅: 이 신뢰도 이상일 때만 담당 캐릭터로 자동 전환
     handoff_threshold: float = 0.6
     # 제안을 거절·무시한 영역은 이 턴 수 동안 다시 권하지 않음
     offer_cooldown_turns: int = 10
-    # 룰 기반 신뢰도가 이보다 낮으면 (실제 LLM일 때) LLM 분류기로 보정
+    # 실제 LLM일 때 분류 방식: always(매 턴 LLM, 룰은 안전장치) | fallback(룰이 애매할 때만 LLM)
+    classify_mode: ClassifyMode = "always"
+    # fallback 모드에서 룰 신뢰도가 이보다 낮으면 LLM 분류기로 보정
     llm_classify_below: float = 0.55
-    # 전환 대사 생성 방식: template(캐릭터별 대사 풀) | llm(나가는 캐릭터 말투로 생성)
-    bridge_mode: BridgeMode = "template"
+    # 전환 대사: auto(실제 LLM이면 llm, 아니면 template) | template(캐릭터별 대사 풀) | llm(나가는 캐릭터 말투로 생성)
+    bridge_mode: BridgeMode = "auto"
 
     # 입력 중(...) 표시: 응답이 아무리 빨라도 이 정도는 '치는 중'으로 보이게 함
     typing_min_ms: int = 700
@@ -74,7 +79,9 @@ class Settings:
         return cls(
             llm_provider=e.get("LLM_PROVIDER", "auto"),  # type: ignore[arg-type]
             gemini_api_key=e.get("GEMINI_API_KEY", ""),
-            gemini_model=e.get("GEMINI_MODEL", "gemini-2.5-flash"),
+            gemini_model=e.get("GEMINI_MODEL", "gemini-3.5-flash-lite"),
+            classify_model=e.get("CLASSIFY_MODEL", "gemini-3.5-flash-lite"),
+            classify_mode=e.get("CLASSIFY_MODE", "always"),  # type: ignore[arg-type]
             llm_timeout_sec=float(e.get("LLM_TIMEOUT_SEC", "25")),
             handoff_threshold=float(e.get("HANDOFF_THRESHOLD", "0.6")),
             offer_cooldown_turns=int(e.get("OFFER_COOLDOWN_TURNS", "10")),
@@ -82,7 +89,7 @@ class Settings:
             typing_ms_per_char=int(e.get("TYPING_MS_PER_CHAR", "25")),
             typing_max_ms=int(e.get("TYPING_MAX_MS", "2200")),
             llm_classify_below=float(e.get("LLM_CLASSIFY_BELOW", "0.55")),
-            bridge_mode=e.get("BRIDGE_MODE", "template"),  # type: ignore[arg-type]
+            bridge_mode=e.get("BRIDGE_MODE", "auto"),  # type: ignore[arg-type]
             history_turns=int(e.get("HISTORY_TURNS", "10")),
             session_backend=e.get("SESSION_BACKEND", "sqlite"),  # type: ignore[arg-type]
             session_db_path=e.get("SESSION_DB_PATH", DEFAULT_SESSION_DB),

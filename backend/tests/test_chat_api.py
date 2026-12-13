@@ -228,9 +228,10 @@ async def test_gemini_request_uses_structured_output():
         out = {"action_narration": "캐리어를 끌며", "sticker_id": "dandi_alert",
                "reply_bubbles": ["DCC 꺼!"], "suggested_replies": ["다음"],
                "tool_call": {"name": "none"}, "checklist_add": None, "chemi_delta": 1, "handoff_cta": "none"}
-        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": json.dumps(out)}]}}]})
+        parts = [{"text": "(생각 요약)", "thought": True}, {"text": json.dumps(out)}]
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": parts}}]})
 
-    gen = GeminiGenerator("test-key", "gemini-2.5-flash",
+    gen = GeminiGenerator("test-key", "gemini-3.5-flash",
                           client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
     reg = load_registry()
     ctx = TurnContext(character=reg["dandi"], user_text="오사카 환전", history=[],
@@ -238,10 +239,11 @@ async def test_gemini_request_uses_structured_output():
                       names={c.id: c.name for c in reg.all()}, mode="specialist")
     turn = await gen.generate_turn(ctx)
 
-    assert "gemini-2.5-flash:generateContent" in seen["url"]
+    assert "gemini-3.5-flash:generateContent" in seen["url"]
     assert seen["key"] == "test-key" and "key=" not in seen["url"]   # 키는 URL 이 아니라 헤더로
     cfg = seen["body"]["generationConfig"]
     assert cfg["responseMimeType"] == "application/json"
+    assert cfg["thinkingConfig"] == {"thinkingLevel": "low"} and "temperature" not in cfg   # 3.x 권고
     assert set(cfg["responseSchema"]["properties"]["sticker_id"]["enum"]) == set(reg["dandi"].stickers)
     assert "quick_transfer" in cfg["responseSchema"]["properties"]["tool_call"]["properties"]["name"]["enum"]
     assert "전문 역할" in seen["body"]["system_instruction"]["parts"][0]["text"]

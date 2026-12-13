@@ -1,7 +1,9 @@
 """L2 Intent & Risk 라우터.
 
 1차: 키워드 가중치 룰 (빠르고, 비용 0, 결과 설명 가능)
-2차: 룰 신뢰도가 낮을 때만 LLM 분류기로 보정 (실제 LLM 연결 시)
+2차(실제 LLM 연결 시): 매 턴 LLM 분류기가 주 판단을 하고, 룰은 안전장치로 남는다.
+     - 룰이 위험 신호(사기 피해·서명/클릭 직전)를 잡으면 LLM 판단과 상관없이 룰을 따른다.
+     - LLM 호출이 실패하거나 느리면 룰 결과를 그대로 쓴다.
 
 분야는 '역할 정리 및 분담 기획안(12.11)'의 4축 + 공통 일상 메이트를 따른다.
   A 빌리는 돈·신용(credit) / B 나가는 돈(spending) / C 모으는 돈(asset) / D 계약·사기 방어(security)
@@ -61,12 +63,15 @@ PATTERNS: list[tuple[re.Pattern[str], Domain, float]] = [
 ]
 
 # 사기 단서 (계약 검증 키워드와 구분) + 이미 피해가 난 정황
-_FRAUD_RE = re.compile(r"(피싱|스미싱|사기|링크|문자|검찰|금감원|안전계좌|원격|대포통장|택배|해킹|명의도용|수상|의심)")
-_DAMAGE_RE = re.compile(r"(보냈|송금했|이체했|입금했|깔았|설치했|눌렀|알려줬|넘겨줬|당했|당한|털렸|뜯겼|빼갔|빠져나갔)")
+_FRAUD_RE = re.compile(r"(피싱|피씽|스미싱|사기|링크|문자|검찰|금감원|안전계좌|원격|대포통장|택배|해킹|명의도용|수상|의심)")
+# 받침 ㅆ→ㅅ 같은 흔한 오타도 잡는다 (당햇, 눌럿, 보냇 …)
+_DAMAGE_RE = re.compile(
+    r"(보[냈냇]|송금[했햇]|이체[했햇]|입금[했햇]|깔[았앗]|설치[했햇]|눌[렀럿]|클릭[했햇]|알려[줬줫]|넘겨[줬줫]"
+    r"|당[했햇한]|털[렸릿]|뜯[겼깃]|빼[갔갓]|빠져나[갔갓])")
 # 사기 키워드가 없어도 그 자체로 피해 정황인 표현
 _STRONG_DAMAGE_RE = re.compile(r"(털렸|해킹당|모르는\s*(출금|결제|이체)|내가 안 한\s*(출금|결제|이체))")
 # 서명·클릭 '직전' 신호 → D 제안을 긴급으로
-_IMMINENT_RE = re.compile(r"(눌러도|클릭해도|사인해도|서명해도|도장 찍어도|사인할까|서명할까|찍을까|보내도 돼|입금해도)")
+_IMMINENT_RE = re.compile(r"(눌러도|클릭해도|사인해도|서명해도|도장 찍어도|사인할까|서명할까|찍을까|보내도 [돼되]|입금해도)")
 # 금융 용어 통역 ('DSR이 뭐야?') → 일상 메이트가 2줄로 풀어줌, 전문 제안 안 함
 _TERM_Q_RE = re.compile(r"(뭐야|뭐예요|뭐에요|뭐임|뭔데|무슨 뜻|뜻이 뭐|가 뭐지|이 뭐지)\s*\??\s*$")
 
@@ -86,7 +91,11 @@ def is_closing(text: str) -> bool:
 
 MIN_SCORE = 2.0  # 최고 점수가 이보다 낮으면 잡담으로 본다
 
-LlmClassifier = Callable[[str], Awaitable[tuple[Domain, float] | None]]
+# (이번 발화, 직전 대화 몇 줄) -> (분야, 확신도)
+LlmClassifier = Callable[[str, str], Awaitable[tuple[Domain, float] | None]]
+
+# 룰이 이걸 잡으면 LLM 판단보다 룰을 따른다 (위험 쪽은 놓치지 않는 게 우선)
+SAFETY_TAGS = {"fraud_damage", "imminent"}
 
 
 def has_damage(text: str) -> bool:
@@ -153,22 +162,30 @@ async def route(
     text: str,
     *,
     classifier: LlmClassifier | None = None,
+    context: str = "",
+    mode: str = "always",
     llm_below: float = 0.55,
 ) -> RouteDecision:
+    """mode=always: 매 턴 LLM 판단 / mode=fallback: 룰이 애매할 때만 LLM."""
     decision = rule_route(text)
-    # 키워드가 조금이라도 걸렸지만 애매할 때만 LLM 에 물어본다 (순수 잡담·위험 신호엔 호출 안 함)
-    fixed = {"fraud_damage", "imminent", "term_explain"} & set(decision.risk_tags)
-    if classifier and decision.scores and not fixed and decision.confidence < llm_below:
-        try:
-            result = await classifier(text)
-        except Exception:
-            result = None
-        if result:
-            domain, conf = result
-            risk = [r for r in decision.risk_tags if r != "high_impact_credit"]
-            if domain == Domain.CREDIT:
-                risk.append("high_impact_credit")
-            decision = decision.model_copy(update={
-                "domain": domain, "confidence": round(conf, 3), "source": "llm", "risk_tags": risk,
-            })
-    return decision
+    if classifier is None or SAFETY_TAGS & set(decision.risk_tags):
+        return decision
+    if mode == "fallback" and not (decision.scores and decision.confidence < llm_below):
+        return decision
+    try:
+        result = await classifier(text, context)
+    except Exception:
+        result = None
+    if not result:
+        return decision
+    domain, conf = result
+    risk = [r for r in decision.risk_tags if r not in ("high_impact_credit", "fraud_signal", "term_explain")]
+    if domain == Domain.SECURITY and has_fraud_signal(text.lower()):
+        risk.append("fraud_signal")
+    if domain == Domain.SMALLTALK and "term_explain" in decision.risk_tags:
+        risk.append("term_explain")
+    if domain == Domain.CREDIT:
+        risk.append("high_impact_credit")
+    return decision.model_copy(update={
+        "domain": domain, "confidence": round(conf, 3), "source": "llm", "risk_tags": risk,
+    })
