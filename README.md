@@ -24,6 +24,13 @@ iM뱅크 2030 대상 캐릭터 금융 메이트. 사용자가 고른 1명이 **�
 - **전문 영역 모아보기**에서 1탭으로 바로 들어갈 수 있다.
 - **바톤터치:** 전문끼리 넘어간 뒤에는 원래 메이트로 돌아가는 칩이 뜬다 (예: A 전세대출 → D 계약서 검사 → A).
 
+## 세션 유지
+
+- 세션은 `backend/data/sessions.db`(SQLite)에 저장된다. 서버를 재시작해도 대화·과업 보드·제안·복귀 상태가 그대로 이어진다. 30일 동안 안 쓴 세션은 서버가 켜질 때 정리된다.
+- 화면은 `session_id`만 브라우저 localStorage에 기억한다. 새로고침하면 `GET /api/sessions/{id}/messages`로 이전 대화를 다시 그린다 (저장된 건 마스킹된 텍스트뿐).
+- '메이트 변경' 시트 아래 **대화 새로 시작하기**로 처음부터 시작할 수 있다.
+- DB 파일은 `.gitignore`에 들어 있어 git에 올라가지 않는다.
+
 ## 입력 중(...) 표시
 
 `POST /api/chat/stream`(SSE)이 아래 순서로 이벤트를 보내고, 화면은 `typing`을 받으면 그 캐릭터의 "입력 중 …" 말풍선을 띄운다.
@@ -44,7 +51,7 @@ session → typing → turn → done                                            
 | L2 진입 통제·라우팅 | `backend/app/gateway/` | `quota.py` 한도, `pii.py` 개인정보 마스킹, `router.py` 분야·위험 판별 |
 | L3 AI 오케스트레이션 | `backend/app/orchestration/`, `backend/app/llm/` | 제안·전환·바톤터치 판단, 전환 대사, 프롬프트, Gemini 구조화 출력(`MateTurn`) |
 | L4 출력 가드레일 | `backend/app/guardrail/filters.py` | 규제 금칙어 교정, 순수 수다 금융 버튼 제거, 본인 확인 강제, 공식 이관 CTA |
-| L5 메모리 | `backend/app/session.py` | 최근 10턴, 과업 보드, 케미, 제안 쿨다운, 복귀 스택 (현재 인메모리) |
+| L5 메모리 | `backend/app/session.py` | 최근 10턴, 과업 보드, 케미, 제안 쿨다운, 복귀 스택 (SQLite 저장) |
 | L6 코어 뱅킹 연동 | (예정) | 현재 실행 버튼은 목업 |
 
 ## 실행
@@ -69,6 +76,7 @@ uvicorn app.main:app --reload --port 8000
 | GET | `/api/characters` | 캐릭터·영역·대표 과업 |
 | POST | `/api/chat` | 대화 한 턴 (한 번에 응답) |
 | POST | `/api/chat/stream` | 대화 한 턴 (SSE, 입력 중 표시용) |
+| GET | `/api/sessions/{id}/messages` | 새로고침 후 대화창 복원용 메시지 목록 |
 | GET | `/api/sessions/{id}` | 현재 모드·메이트, 과업 보드, 복귀 스택 |
 | POST | `/api/sessions/{id}/share` | 공유 보상 (맛보기 웹 대화 +2회) |
 
@@ -92,7 +100,7 @@ backend/
 │   ├── main.py                 # FastAPI 라우트, SSE, 정적 화면 서빙
 │   ├── config.py               # 환경변수 설정
 │   ├── schemas.py              # 영역(Domain), MateTurn, 요청/응답
-│   ├── session.py              # L5 세션 상태
+│   ├── session.py              # L5 세션 상태 + SQLite/메모리 저장소
 │   ├── characters/
 │   │   ├── registry.py         # YAML 로더, 조사(이/가·랑/이랑) 처리
 │   │   └── data/*.yaml         # 캐릭터별 페르소나·영역·스티커·제안/전환 대사·대표 과업

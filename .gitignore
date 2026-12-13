@@ -21,3 +21,12 @@ dist/
 Thumbs.db
 .vscode/
 .idea/
+
+# 세션 DB (로컬 대화 기록)
+backend/data/
+*.db
+*.db-wal
+*.db-shm
+
+# 이 PC 전용 실행기 (WinError 10014 우회)
+backend/run_dev.py
