@@ -44,6 +44,11 @@ def _situation_block(ctx: TurnContext) -> str | None:
     if ctx.situation == "entry":
         return ("[이번 턴: 사용자가 '전문 영역 모아보기'에서 네 영역을 눌러 들어왔다]\n"
                 "짧게 인사하고 무엇을 도와줄 수 있는지 물어본다. suggested_replies 는 대표 과업으로 채운다.")
+    if ctx.situation == "mate_greeting":
+        return ("[이번 턴: 사용자가 일상 메이트를 바꿔서 너를 새로 골랐다]\n"
+                f"직전 일상 메이트: {ctx.handoff_from.name if ctx.handoff_from else '(없음)'}. "
+                "골라줘서 반갑다는 인사를 네 말투로 짧게 하고, 편하게 얘기하자고 한다. 금융 얘기는 꺼내지 않는다.\n"
+                f"인사 예시(그대로 쓰지 말고 참고만): {ctx.intro_hint or ''}")
     if ctx.situation == "welcome_back":
         return "[이번 턴: 사용자가 전문 상담을 마치고 일상 대화창으로 돌아왔다] 반갑게 맞이하고 편하게 얘기하자고 한다."
     if ctx.handoff_from:
@@ -93,6 +98,7 @@ def build_history(ctx: TurnContext) -> list[dict]:
     text = ctx.user_text or {
         "entry": "(전문 영역 모아보기에서 들어옴)",
         "welcome_back": "(일상 대화창으로 돌아옴)",
+        "mate_greeting": "(일상 메이트로 너를 골랐어)",
     }.get(ctx.situation, "(넘겨받은 대화를 이어서)")
     contents.append({"role": "user", "parts": [{"text": text}]})
     return contents

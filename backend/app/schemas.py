@@ -89,11 +89,14 @@ class ChatRequest(BaseModel):
     decline_offer: bool = False
     # '전문 영역 모아보기' 1탭 직행 / 바톤터치 복귀 / 일상 대화창 복귀
     target_character: CharacterId | None = None
+    # 일상 메이트 변경 (어느 화면에서든). 변경 후엔 새 메이트가 맞이하는 일상 대화창으로 간다
+    change_daily_mate: CharacterId | None = None
 
     @model_validator(mode="after")
     def _need_something(self) -> "ChatRequest":
-        if not (self.message.strip() or self.accept_offer or self.decline_offer or self.target_character):
-            raise ValueError("message, accept_offer, decline_offer, target_character 중 하나는 필요함")
+        if not (self.message.strip() or self.accept_offer or self.decline_offer or self.target_character
+                or self.change_daily_mate):
+            raise ValueError("message, accept_offer, decline_offer, target_character, change_daily_mate 중 하나는 필요함")
         if self.accept_offer and self.decline_offer:
             raise ValueError("accept_offer 와 decline_offer 는 동시에 보낼 수 없음")
         return self
@@ -111,7 +114,7 @@ class HandoffOffer(BaseModel):
 class HandoffEvent(BaseModel):
     from_character: CharacterId
     to_character: CharacterId
-    reason: Literal["accepted", "direct", "return", "daily", "risk"]
+    reason: Literal["accepted", "direct", "return", "daily", "risk", "mate_change"]
     bridge: BridgeLine | None = None   # 일상 대화창 복귀 등은 대사 없이 전환
 
 
@@ -140,6 +143,7 @@ class CharacterPublic(BaseModel):
     domains: list[Domain]
     quick_tasks: list[str]   # 모아보기 카드에 노출할 대표 과업
     stickers: list[str]
+    default_sticker: str     # 평상시 표정 (화면에선 이 경우 스티커를 생략)
 
 
 class SessionView(BaseModel):

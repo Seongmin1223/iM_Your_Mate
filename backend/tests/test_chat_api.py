@@ -250,3 +250,75 @@ async def test_gemini_request_uses_structured_output():
 @pytest.fixture
 def anyio_backend():
     return "asyncio"
+
+
+def test_fraud_report_after_declining_security_still_goes_to_d(client):
+    # 화면에서 나온 버그: D 제안을 넘긴 뒤 '사기를 당했어'에 엉뚱한 일반 답이 나옴
+    chat = Chat(client, "dandi")
+    chat("자취방 계약서 괜찮나?")
+    chat("다른 얘기 할래")                      # 제안 무시 → D 쉬는 중
+    body = chat("사기를 당했어")
+    assert body["active_character"] == "kkeokjeong" and body["handoff"]["reason"] == "risk"
+    assert body["turn"]["handoff_cta"] == "report_112"
+
+
+def test_fraud_question_reoffers_urgently_even_if_paused(client):
+    chat = Chat(client, "woody")
+    chat("자취방 계약서 괜찮나?")
+    chat(decline_offer=True)
+    body = chat("이 문자 사기야?")
+    assert body["offer"]["to_character"] == "kkeokjeong" and body["offer"]["urgent"] is True
+
+
+def test_neutral_smalltalk_does_not_assume_tired(client):
+    body = Chat(client, "dandi")("다른 얘기 할래")
+    assert "고생" not in body["turn"]["reply_bubbles"][0]
+
+
+# ---------- 일상 메이트 변경 ----------
+
+def test_change_daily_mate_in_daily_mode(client):
+    chat = Chat(client, "woody")
+    chat("오늘 야근 힘들어")
+    body = chat(change_daily_mate="dandi")
+    h = body["handoff"]
+    assert (h["from_character"], h["to_character"], h["reason"]) == ("woody", "dandi", "mate_change")
+    assert "단디 선배가" in h["bridge"]["bubble"]                 # 우디가 자기 말투로 인수인계
+    assert body["daily_mate"] == "dandi" and body["active_character"] == "dandi" and body["mode"] == "daily"
+    assert "골라줘서" in body["turn"]["reply_bubbles"][0]         # 새 메이트 첫 인사
+    # 이후 일상 대화는 새 메이트가 받는다
+    assert chat("오늘 날씨 좋다")["active_character"] == "dandi"
+
+
+def test_change_daily_mate_from_specialist_returns_to_daily(client):
+    chat = Chat(client, "woody")
+    chat(target_character="ttokdi")
+    chat("전세대출 받으려는데 집주인이 계약서 사인해도 되냐고 재촉해")
+    chat(accept_offer=True)                                     # ttokdi → kkeokjeong (복귀 스택 쌓임)
+    body = chat(change_daily_mate="dandi")
+    assert body["mode"] == "daily" and body["active_character"] == "dandi" and body["return_to"] is None
+    assert body["handoff"]["from_character"] == "kkeokjeong"
+    view = client.get(f"/api/sessions/{chat.sid}").json()
+    assert view["daily_mate"] == "dandi" and view["return_stack"] == []
+
+
+def test_change_to_current_specialist_skips_bridge(client):
+    chat = Chat(client, "woody")
+    chat(target_character="dandi")
+    body = chat(change_daily_mate="dandi")
+    assert body["handoff"]["bridge"] is None and body["mode"] == "daily" and body["daily_mate"] == "dandi"
+
+
+def test_back_to_daily_goes_to_new_mate(client):
+    chat = Chat(client, "woody")
+    chat(change_daily_mate="kkeokjeong")
+    chat(target_character="ttokdi")
+    body = chat(target_character="kkeokjeong")
+    assert body["mode"] == "daily" and body["active_character"] == "kkeokjeong"
+
+
+def test_mate_change_does_not_count_as_ignoring_offer(client):
+    chat = Chat(client, "woody")
+    chat("카드값이 왜 이래?")
+    body = chat(change_daily_mate="kkeokjeong")
+    assert not any("재권유" in n for n in body["guardrail_notes"])

@@ -174,6 +174,22 @@ TERMS: dict[str, str] = {
     "예담대": "예담대는 내 예금·적금을 담보로 잠깐 빌리는 대출이야. 적금을 안 깨고 급한 불을 끌 수 있어.",
 }
 
+# 목업 일상 대화: 지친 기색이 있을 때만 위로, 아니면 캐릭터별 무난한 맞장구
+TIRED = ("힘들", "피곤", "야근", "지쳐", "지친", "우울", "속상", "짜증", "스트레스")
+NEUTRAL: dict[str, str] = {
+    "dandi": "오 좋아좋아! 무슨 얘기든 다 들어줄게, 말해봐!",
+    "ttokdi": "응, 듣고 있어. 편하게 얘기해 줘.",
+    "woody": "응, 천천히 얘기해. 듣고 있을게.",
+    "kkeokjeong": "하하! 좋구먼! 무슨 얘기든 털어놔 보게!",
+}
+# 다른 메이트 영역인데 사용자가 연결을 쉬기로 했을 때의 가벼운 답
+PAUSED_LIGHT: dict[Domain, str] = {
+    Domain.CREDIT: "대출이나 신용은 소득이랑 지금 빚 규모에 따라 달라져. 나중에 필요해지면 그때 같이 자세히 보자!",
+    Domain.SPENDING: "카드값은 구독이나 간편결제 자동결제가 숨어 있는 경우가 많아. 필요하면 나중에 같이 뜯어보자!",
+    Domain.ASSET: "적금이나 투자는 언제 쓸 돈인지가 제일 중요해. 나중에 필요해지면 같이 정리해 보자!",
+    Domain.SECURITY: "계약서는 서명 전에 등기부랑 특약만 먼저 확인해 둬. 필요하면 언제든 다시 불러줘!",
+}
+
 OFFER_EMPATHY: dict[Domain, str] = {
     Domain.CREDIT: "이사랑 신용 고민, 은근 계속 신경 쓰이지.",
     Domain.SPENDING: "카드값이랑 여행 예산, 미리 잡아두면 마음이 훨씬 편하지.",
@@ -206,6 +222,9 @@ class DemoGenerator:
         if ctx.situation == "entry":
             narr, line = _line(c.entry_line)
             return _t(narr, c.default_sticker, line, list(c.quick_tasks[:3]))
+        if ctx.situation == "mate_greeting":
+            narr, line = _line(ctx.intro_hint or c.daily_greeting)
+            return _t(narr, c.default_sticker, line, ["오늘 있었던 일 들어줄래?", "이번 달 돈 좀 정리해줘", "금융 용어 하나 물어볼래"])
         if ctx.situation == "welcome_back":
             narr, line = _line(c.welcome_back)
             return _t(narr, c.default_sticker, line, ["오늘 있었던 일 들어줄래?", "이번 달 돈 좀 정리해줘"])
@@ -240,9 +259,9 @@ class DemoGenerator:
         if ctx.route.domain in SPECIALIST_DOMAINS:
             # 다른 전문 영역 주제지만 제안을 쉬는 중 → 가볍게만 답하고 다시 권하지 않는다
             narr, opener = _line(c.daily_opener)
-            return MateTurn(action_narration=narr, sticker_id=c.default_sticker, reply_bubbles=[
-                "그건 상황마다 달라서 숫자 몇 개만 보면 금방 정리돼. 나중에 필요해지면 그때 같이 자세히 보자!"],
-                suggested_replies=["알겠어", "다른 얘기 할래"])
+            return MateTurn(action_narration=narr, sticker_id=c.default_sticker,
+                            reply_bubbles=[PAUSED_LIGHT.get(ctx.route.domain, PAUSED_LIGHT[Domain.CREDIT])],
+                            suggested_replies=["알겠어", "다른 얘기 할래"])
 
         if ctx.mode == "specialist":
             # 전문 모드에서 '고마워' 같은 잡담, 또는 다른 영역인데 제안을 안 하기로 한 경우
@@ -250,8 +269,12 @@ class DemoGenerator:
                 return _t("", c.default_sticker, SPECIALIST_ACK[c.id], ["다른 것도 물어볼래", "일상 대화로 돌아갈래"])
             return SPECIALIST_DEFAULT[c.id]
 
-        narr, line = _line(c.daily_touch)
-        return _t(narr, c.default_sticker, line, ["오늘 있었던 일 들어줄래?", "이번 달 돈 좀 정리해줘", "금융 용어 하나 물어볼래"])
+        if any(k in text for k in TIRED):
+            narr, line = _line(c.daily_touch)
+            return _t(narr, "woody_comfort" if c.id == "woody" else c.default_sticker, line,
+                      ["오늘 있었던 일 들어줄래?", "맛있는 거 추천해줘", "그냥 수다 떨자"])
+        return _t("", c.default_sticker, NEUTRAL[c.id],
+                  ["오늘 있었던 일 들어줄래?", "이번 달 돈 좀 정리해줘", "금융 용어 하나 물어볼래"])
 
     async def generate_bridge(self, frm: Character, to: Character, user_text: str) -> BridgeLine:
         narr, bubble = split_narration(fill_names(frm.bridge_out[0], to=to.name))

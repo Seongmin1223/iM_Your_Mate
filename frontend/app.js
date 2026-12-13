@@ -38,6 +38,9 @@ async function init() {
 
   document.querySelectorAll(".tab").forEach((t) => (t.onclick = () => showView(t.dataset.view)));
   $("#back-daily").onclick = () => send({ target_character: S.daily }, "일상 대화창으로 돌아갈래");
+  $("#change-mate").onclick = openMateSheet;
+  $("#sheet-close").onclick = closeMateSheet;
+  $("#mate-sheet").onclick = (e) => { if (e.target.id === "mate-sheet") closeMateSheet(); };
   $("#composer").onsubmit = (e) => {
     e.preventDefault();
     const text = $("#input").value.trim();
@@ -116,9 +119,12 @@ function onEvent(event, data) {
   else if (event === "bridge") {
     removeTyping();
     mateMessage(data.from_character, data.bridge.action_narration, [data.bridge.bubble], null);
-    system(`${S.chars[data.to_character].name}${josa(S.chars[data.to_character].name)} 대화에 들어왔어요`);
+    if (data.reason !== "mate_change") {
+      system(`${S.chars[data.to_character].name}${josa(S.chars[data.to_character].name)} 대화에 들어왔어요`);
+    }
     S.active = data.to_character;
-    S.mode = "specialist";  // 브릿지 대사가 있는 전환은 모두 전문 메이트로 가는 경우
+    if (data.reason === "mate_change") S.daily = data.to_character;
+    S.mode = data.reason === "mate_change" ? "daily" : "specialist";
     updateHeader();
   } else if (event === "turn") {
     removeTyping();
@@ -131,6 +137,10 @@ function onEvent(event, data) {
 
 // ---------- 그리기 ----------
 function renderTurn(r) {
+  if (r.handoff?.reason === "mate_change") {
+    system(`이제 ${S.chars[r.daily_mate].name}${josa(S.chars[r.daily_mate].name)} 내 일상 메이트예요`);
+  }
+  S.daily = r.daily_mate;
   S.active = r.active_character;
   S.mode = r.mode;
   S.engine = r.engine;
@@ -138,7 +148,9 @@ function renderTurn(r) {
   updateHeader();
 
   const t = r.turn;
-  const col = mateMessage(r.active_character, t.action_narration, t.reply_bubbles, t.sticker_id);
+  // 평상시 표정이면 스티커 생략 → 감정이 실린 순간에만 리액션 스티커가 뜬다
+  const sticker = t.sticker_id !== S.chars[r.active_character].default_sticker ? t.sticker_id : null;
+  const col = mateMessage(r.active_character, t.action_narration, t.reply_bubbles, sticker);
   if (t.tool_call) col.appendChild(toolCard(t.tool_call));
   if (t.handoff_cta && t.handoff_cta !== "none") col.appendChild(ctaCard(t.handoff_cta));
   if (r.offer) col.appendChild(offerCard(r.offer));
@@ -283,6 +295,26 @@ async function refreshBoard() {
   v.checklist.forEach((item) => list.appendChild(el("li", "", item)));
 }
 
+// ---------- 일상 메이트 변경 ----------
+function openMateSheet() {
+  if (S.busy) return;
+  const list = $("#sheet-list");
+  list.innerHTML = "";
+  S.order.forEach((id) => {
+    const c = S.chars[id];
+    const current = id === S.daily;
+    const b = el("button", `mate-card${current ? " current" : ""}`);
+    b.innerHTML = `<img src="${AVATAR(id)}" alt=""><b>${c.name}</b><span>${c.tone}</span>` +
+      (current ? '<span class="now">지금 일상 메이트</span>' : "");
+    if (current) b.disabled = true;
+    else b.onclick = () => { closeMateSheet(); showView("chat"); send({ change_daily_mate: id }); };
+    list.appendChild(b);
+  });
+  $("#mate-sheet").classList.remove("hidden");
+}
+
+function closeMateSheet() { $("#mate-sheet").classList.add("hidden"); }
+
 // ---------- 유틸 ----------
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -293,7 +325,12 @@ function el(tag, cls, text) {
 function img(src, cls) { const i = el("img", cls); i.src = src; i.alt = ""; return i; }
 function push(node) { const m = $("#messages"); m.appendChild(node); m.scrollTop = m.scrollHeight; }
 function disable(card) { card.querySelectorAll("button").forEach((b) => (b.disabled = true)); }
-function setComposer(on) { $("#send").disabled = !on; $("#input").disabled = !on; if (on) $("#input").focus(); }
+function setComposer(on) {
+  $("#send").disabled = !on;
+  $("#input").disabled = !on;
+  $("#change-mate").disabled = !on;
+  if (on) $("#input").focus();
+}
 function josa(word) {
   const code = word.charCodeAt(word.length - 1) - 0xac00;
   return code >= 0 && code <= 11171 && code % 28 ? "이" : "가";

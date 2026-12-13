@@ -60,3 +60,9 @@ def test_fraud_damage_escalates_weak_signal():
 
 def test_credit_tagged_high_impact():
     assert "high_impact_credit" in rule_route("대출 심사 통과할까").risk_tags
+
+
+@pytest.mark.parametrize("text", ["사기를 당했어", "보이스피싱 당한 것 같아", "계좌 털렸어", "계좌에서 모르는 출금이 있어"])
+def test_damage_reports_route_to_security(text):
+    d = rule_route(text)
+    assert d.domain == Domain.SECURITY and "fraud_damage" in d.risk_tags

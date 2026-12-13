@@ -67,6 +67,10 @@ class Orchestrator:
 
     def _switch_for_request(self, state: SessionState, req: ChatRequest,
                             pending: PendingOffer | None) -> _Switch | None:
+        new_mate = req.change_daily_mate
+        if new_mate and (new_mate != state.daily_mate or state.mode == "specialist"):
+            # 일상 메이트 변경: 지금 누구와 있든 새 메이트가 맞이하는 일상 대화창으로
+            return _Switch(new_mate, "mate_change", with_bridge=new_mate != state.active_character)
         target = req.target_character
         if target:
             if target == state.daily_mate and (state.mode == "specialist" or target != state.active_character):
@@ -92,7 +96,9 @@ class Orchestrator:
         owner_id = self.registry.owner_of(decision.domain)
         if not owner_id or owner_id == state.active_character:
             return None
-        urgent = "imminent" in decision.risk_tags
+        # 서명·클릭 직전이거나 사기 단서가 있으면, 쉬는 중인 영역이어도 긴급으로 다시 띄운다
+        urgent = "imminent" in decision.risk_tags or (
+            decision.domain == Domain.SECURITY and "fraud_signal" in decision.risk_tags)
         if not urgent:
             if decision.confidence < self.settings.handoff_threshold or state.offer_suppressed(decision.domain):
                 return None
@@ -107,7 +113,12 @@ class Orchestrator:
 
     # ---------- 생성 ----------
 
-    async def _bridge(self, frm: Character, to: Character, user_text: str, returning: bool = False) -> BridgeLine:
+    async def _bridge(self, frm: Character, to: Character, user_text: str, returning: bool = False,
+                      handover: bool = False) -> BridgeLine:
+        if handover:
+            # 일상 메이트 자리 인수인계는 항상 캐릭터별 고정 대사 (짧고 확실하게)
+            narr, bubble = split_narration(fill_names(frm.daily_handover, to=to.name))
+            return BridgeLine(action_narration=narr, bubble=bubble, sticker_id=frm.bridge_sticker)
         if self.settings.bridge_mode == "llm" and self.generator.is_live:
             try:
                 line = await self.generator.generate_bridge(frm, to, user_text)
@@ -149,8 +160,8 @@ class Orchestrator:
         if req.decline_offer and not message:
             message = DECLINE_DEFAULT_TEXT
 
-        # 1) 제안 처리: 수락이 아니면 거절·무시로 보고 그 영역은 쉬게 한다
-        if pending and not req.accept_offer:
+        # 1) 제안 처리: 수락이 아니면 거절·무시로 보고 그 영역은 쉬게 한다 (메이트 변경은 제외)
+        if pending and not req.accept_offer and not req.change_daily_mate:
             state.suppress(pending.domain, self.settings.offer_cooldown_turns)
             notes.append(f"{pending.offer.area} 영역 제안을 {'거절' if req.decline_offer else '넘김'} → "
                          f"{self.settings.offer_cooldown_turns}턴 동안 재권유 안 함")
@@ -189,14 +200,21 @@ class Orchestrator:
             bridge = None
             if switch.with_bridge and switch.to != prev_id:
                 await send("typing", {"character": prev_id})
-                bridge = await self._bridge(frm, to, user_text, returning=switch.reason == "return")
+                bridge = await self._bridge(frm, to, user_text, returning=switch.reason == "return",
+                                            handover=switch.reason == "mate_change")
                 await send("bridge", {"from_character": prev_id, "to_character": switch.to,
                                       "reason": switch.reason, "bridge": bridge.model_dump()})
             handoff = HandoffEvent(from_character=prev_id, to_character=switch.to,  # type: ignore[arg-type]
                                    reason=switch.reason, bridge=bridge)  # type: ignore[arg-type]
             handoff_from = frm if bridge else None
 
-            if switch.reason == "daily":
+            if switch.reason == "mate_change":
+                old_mate = self.registry[state.daily_mate]
+                state.daily_mate = switch.to
+                state.mode, state.return_stack = "daily", []
+                situation = "chat" if message else "mate_greeting"
+                handoff_from = old_mate if situation == "mate_greeting" else None
+            elif switch.reason == "daily":
                 state.mode, state.return_stack = "daily", []
                 situation = "chat" if message else "welcome_back"
             else:
@@ -218,15 +236,16 @@ class Orchestrator:
 
         ctx = TurnContext(
             character=char,
-            user_text=user_text if situation not in ("entry", "welcome_back") else "",
+            user_text=user_text if situation not in ("entry", "welcome_back", "mate_greeting") else "",
             history=state.recent(self.settings.history_turns),
             route=decision,
             names={c.id: c.name for c in self.registry.all()},
             mode=state.mode,
             situation=situation,
-            handoff_from=handoff_from if situation == "chat" else None,
+            handoff_from=handoff_from if situation in ("chat", "mate_greeting") else None,
             handoff_summary=self._summary(state, user_text) if handoff_from else None,
-            intro_hint=(fill_names(char.intro_template(self.rng), frm=handoff_from.name)
+            intro_hint=(fill_names(char.daily_greeting, frm=handoff_from.name) if situation == "mate_greeting"
+                        else fill_names(char.intro_template(self.rng), frm=handoff_from.name)
                         if handoff_from and situation == "chat" else None),
             offer_to=self.registry[offer.to_character] if offer else None,
             offer_hint=(fill_names(char.offer_template(offer.urgent, self.rng),
@@ -234,7 +253,7 @@ class Orchestrator:
             offer_urgent=bool(offer and offer.urgent),
             checklist=state.checklist,
         )
-        if situation in ("entry", "welcome_back"):
+        if situation in ("entry", "welcome_back", "mate_greeting"):
             # 입장 인사는 그 캐릭터 본인 영역 기준으로 쓴다
             ctx.route = RouteDecision(domain=char.domains[0] if situation == "entry" else Domain.SMALLTALK,
                                       confidence=1.0, source="forced")

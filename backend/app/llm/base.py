@@ -8,8 +8,9 @@ from ..characters.registry import Character
 from ..schemas import BridgeLine, Domain, MateTurn, RouteDecision
 from ..session import Message
 
-# chat: 일반 대화 / offer: 공감 후 전문 메이트 제안 / entry: 모아보기 1탭 입장 / welcome_back: 일상 대화창 복귀
-Situation = Literal["chat", "offer", "entry", "welcome_back"]
+# chat: 일반 대화 / offer: 공감 후 전문 메이트 제안 / entry: 모아보기 1탭 입장
+# welcome_back: 일상 대화창 복귀 / mate_greeting: 새 일상 메이트로 뽑혀 첫 인사
+Situation = Literal["chat", "offer", "entry", "welcome_back", "mate_greeting"]
 
 
 @dataclass

@@ -27,6 +27,7 @@
           <div id="top-sub" class="top-sub"></div>
         </div>
         <span id="engine" class="engine"></span>
+        <button id="change-mate" class="change-mate" title="일상 메이트 바꾸기">메이트 변경</button>
       </header>
       <nav class="tabs">
         <button class="tab active" data-view="chat">대화창</button>
@@ -52,6 +53,15 @@
         </div>
       </div>
     </section>
+    <!-- 일상 메이트 변경 시트 -->
+    <div id="mate-sheet" class="sheet-backdrop hidden">
+      <div class="sheet" role="dialog" aria-label="일상 메이트 바꾸기">
+        <div class="sheet-title">일상 메이트 바꾸기</div>
+        <p class="sheet-sub">대화 기록과 과업 보드는 그대로 남아요.</p>
+        <div id="sheet-list" class="mate-picker"></div>
+        <button id="sheet-close" class="btn ghost sheet-close">닫기</button>
+      </div>
+    </div>
   </div>
   <script src="/app.js"></script>
 </body>

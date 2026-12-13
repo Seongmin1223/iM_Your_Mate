@@ -63,6 +63,8 @@ class Character:
     daily_touch: str
     daily_opener: str
     entry_line: str
+    daily_handover: str     # 일상 메이트 자리를 넘겨줄 때
+    daily_greeting: str     # 새 일상 메이트로 뽑혔을 때
     quick_tasks: tuple[str, ...]
     welcome_back: str
 
@@ -77,6 +79,7 @@ class Character:
             domains=list(self.domains),
             quick_tasks=list(self.quick_tasks),
             stickers=list(self.stickers),
+            default_sticker=self.default_sticker,
         )
 
     def valid_sticker(self, sticker_id: str | None) -> str:
@@ -141,6 +144,8 @@ def _load(path: Path) -> Character:
         daily_touch=raw["daily_touch"],
         daily_opener=raw["daily_opener"],
         entry_line=raw["entry_line"],
+        daily_handover=raw["daily_handover"],
+        daily_greeting=raw["daily_greeting"],
         quick_tasks=tuple(raw["quick_tasks"]),
         welcome_back=raw["welcome_back"],
     )

@@ -62,7 +62,9 @@ PATTERNS: list[tuple[re.Pattern[str], Domain, float]] = [
 
 # 사기 단서 (계약 검증 키워드와 구분) + 이미 피해가 난 정황
 _FRAUD_RE = re.compile(r"(피싱|스미싱|사기|링크|문자|검찰|금감원|안전계좌|원격|대포통장|택배|해킹|명의도용|수상|의심)")
-_DAMAGE_RE = re.compile(r"(보냈|송금했|이체했|입금했|깔았|설치했|눌렀|알려줬|넘겨줬)")
+_DAMAGE_RE = re.compile(r"(보냈|송금했|이체했|입금했|깔았|설치했|눌렀|알려줬|넘겨줬|당했|당한|털렸|뜯겼|빼갔|빠져나갔)")
+# 사기 키워드가 없어도 그 자체로 피해 정황인 표현
+_STRONG_DAMAGE_RE = re.compile(r"(털렸|해킹당|모르는\s*(출금|결제|이체)|내가 안 한\s*(출금|결제|이체))")
 # 서명·클릭 '직전' 신호 → D 제안을 긴급으로
 _IMMINENT_RE = re.compile(r"(눌러도|클릭해도|사인해도|서명해도|도장 찍어도|사인할까|서명할까|찍을까|보내도 돼|입금해도)")
 # 금융 용어 통역 ('DSR이 뭐야?') → 일상 메이트가 2줄로 풀어줌, 전문 제안 안 함
@@ -108,7 +110,7 @@ def rule_route(text: str) -> RouteDecision:
 
     risk: list[str] = []
     fraud = has_fraud_signal(lowered)
-    if fraud and has_damage(lowered):
+    if (fraud and has_damage(lowered)) or _STRONG_DAMAGE_RE.search(lowered):
         # '링크 눌렀어', '문자 보고 앱 깔았어' → 단서가 약해도 바로 D
         risk.append("fraud_damage")
         domain, conf = Domain.SECURITY, max(conf, 0.7)
@@ -119,6 +121,8 @@ def rule_route(text: str) -> RouteDecision:
         risk.append("term_explain")
         domain, conf = Domain.SMALLTALK, 0.6
 
+    if fraud and domain == Domain.SECURITY and "fraud_damage" not in risk:
+        risk.append("fraud_signal")
     if domain == Domain.CREDIT:
         risk.append("high_impact_credit")
 
