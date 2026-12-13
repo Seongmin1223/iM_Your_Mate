@@ -18,7 +18,7 @@ from typing import Any, Awaitable, Callable
 from ..characters.registry import Character, CharacterRegistry, fill_names, josa, split_narration
 from ..config import Settings
 from ..gateway.pii import mask_pii
-from ..gateway.router import has_damage, has_fraud_signal, route
+from ..gateway.router import has_damage, has_fraud_signal, is_closing, route, wants_daily
 from ..guardrail.filters import apply_guardrails
 from ..llm.base import Situation, TurnContext, TurnGenerator
 from ..schemas import (
@@ -83,6 +83,24 @@ class Orchestrator:
         if req.accept_offer and pending:
             return _Switch(pending.offer.to_character, "accepted")
         return None
+
+    def _end_specialist(self, state: SessionState, decision: RouteDecision, text: str) -> _Switch | None:
+        """전문 상담이 끝난 신호면 일상 메이트로 돌려보낸다.
+
+        - '일상으로 돌아갈래' 같은 명시적 요청
+        - 생활 속 돈 얘기(이체·축의금 등) → 원래 일상 메이트 몫
+        - 마무리 인사가 아닌 잡담 → 상담 주제를 벗어남
+        '고마워' 같은 마무리 인사엔 전문 메이트가 한 번 받아주고 칩으로 복귀를 권한다.
+        """
+        if state.mode != "specialist" or not text:
+            return None
+        explicit = wants_daily(text)
+        drifted = decision.domain == Domain.DAILY_MONEY or (
+            decision.domain == Domain.SMALLTALK and not is_closing(text)
+            and "term_explain" not in decision.risk_tags)
+        if not (explicit or drifted):
+            return None
+        return _Switch(state.daily_mate, "daily", with_bridge=state.daily_mate != state.active_character)
 
     def _risk_switch(self, state: SessionState, decision: RouteDecision) -> _Switch | None:
         if "fraud_damage" not in decision.risk_tags:
@@ -189,7 +207,8 @@ class Orchestrator:
             decision.risk_tags.append("fraud_damage")
 
         # 3) 전환 판단
-        switch = self._switch_for_request(state, req, pending) or self._risk_switch(state, decision)
+        switch = (self._switch_for_request(state, req, pending) or self._risk_switch(state, decision)
+                  or self._end_specialist(state, decision, masked.text))
         prev_id = state.active_character
         handoff: HandoffEvent | None = None
         handoff_from: Character | None = None
@@ -200,7 +219,7 @@ class Orchestrator:
             bridge = None
             if switch.with_bridge and switch.to != prev_id:
                 await send("typing", {"character": prev_id})
-                bridge = await self._bridge(frm, to, user_text, returning=switch.reason == "return",
+                bridge = await self._bridge(frm, to, user_text, returning=switch.reason in ("return", "daily"),
                                             handover=switch.reason == "mate_change")
                 await send("bridge", {"from_character": prev_id, "to_character": switch.to,
                                       "reason": switch.reason, "bridge": bridge.model_dump()})
@@ -216,7 +235,8 @@ class Orchestrator:
                 handoff_from = old_mate if situation == "mate_greeting" else None
             elif switch.reason == "daily":
                 state.mode, state.return_stack = "daily", []
-                situation = "chat" if message else "welcome_back"
+                # '돌아갈래'만 했으면 환영 인사, 다른 얘기를 꺼냈으면 그 얘기에 답한다
+                situation = "chat" if message and not wants_daily(message) else "welcome_back"
             else:
                 if switch.reason == "return":
                     state.return_stack.pop()
@@ -245,6 +265,7 @@ class Orchestrator:
             handoff_from=handoff_from if situation in ("chat", "mate_greeting") else None,
             handoff_summary=self._summary(state, user_text) if handoff_from else None,
             intro_hint=(fill_names(char.daily_greeting, frm=handoff_from.name) if situation == "mate_greeting"
+                        else char.welcome_back if handoff_from and switch and switch.reason == "daily"
                         else fill_names(char.intro_template(self.rng), frm=handoff_from.name)
                         if handoff_from and situation == "chat" else None),
             offer_to=self.registry[offer.to_character] if offer else None,

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Literal
 
 from dotenv import load_dotenv
@@ -11,6 +12,9 @@ load_dotenv()
 
 Provider = Literal["auto", "gemini", "demo"]
 BridgeMode = Literal["template", "llm"]
+SessionBackend = Literal["sqlite", "memory"]
+
+DEFAULT_SESSION_DB = str(Path(__file__).resolve().parents[1] / "data" / "sessions.db")
 
 
 def _bool(name: str, default: bool) -> bool:
@@ -44,6 +48,11 @@ class Settings:
     # L1 영구 대화: 프롬프트에 넣는 최근 턴 수 (사용자+메이트 한 쌍 = 1턴)
     history_turns: int = 10
 
+    # L5 세션 저장소: sqlite(재시작해도 유지) | memory(테스트용)
+    session_backend: SessionBackend = "sqlite"
+    session_db_path: str = DEFAULT_SESSION_DB
+    session_ttl_days: int = 30
+
     # 외부 맛보기 웹용 대화 한도 (인앱에서는 끔)
     quota_enabled: bool = False
     quota_base: int = 3
@@ -75,6 +84,9 @@ class Settings:
             llm_classify_below=float(e.get("LLM_CLASSIFY_BELOW", "0.55")),
             bridge_mode=e.get("BRIDGE_MODE", "template"),  # type: ignore[arg-type]
             history_turns=int(e.get("HISTORY_TURNS", "10")),
+            session_backend=e.get("SESSION_BACKEND", "sqlite"),  # type: ignore[arg-type]
+            session_db_path=e.get("SESSION_DB_PATH", DEFAULT_SESSION_DB),
+            session_ttl_days=int(e.get("SESSION_TTL_DAYS", "30")),
             quota_enabled=_bool("QUOTA_ENABLED", False),
             quota_base=int(e.get("QUOTA_BASE", "3")),
             quota_share_bonus=int(e.get("QUOTA_SHARE_BONUS", "2")),

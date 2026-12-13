@@ -51,7 +51,7 @@ KEYWORDS: dict[str, tuple[Domain, float]] = {
     "n빵": (D.DAILY_MONEY, 4), "살까": (D.DAILY_MONEY, 4), "지를까": (D.DAILY_MONEY, 4), "경조사": (D.DAILY_MONEY, 3),
     "모임통장": (D.DAILY_MONEY, 3), "데이트통장": (D.DAILY_MONEY, 3), "회비": (D.DAILY_MONEY, 3), "정산": (D.DAILY_MONEY, 3),
     "자동이체": (D.DAILY_MONEY, 3), "고정비": (D.DAILY_MONEY, 3), "잔액": (D.DAILY_MONEY, 3), "통장 괜찮": (D.DAILY_MONEY, 4), "나가는데": (D.DAILY_MONEY, 2),
-    "사도 될까": (D.DAILY_MONEY, 3), "동호회": (D.DAILY_MONEY, 2), "용돈": (D.DAILY_MONEY, 2), "송금": (D.DAILY_MONEY, 2),
+    "사도 될까": (D.DAILY_MONEY, 3), "동호회": (D.DAILY_MONEY, 2), "용돈": (D.DAILY_MONEY, 2), "송금": (D.DAILY_MONEY, 2), "이체": (D.DAILY_MONEY, 2),
     "충동": (D.DAILY_MONEY, 2), "생활비": (D.DAILY_MONEY, 2), "월급": (D.DAILY_MONEY, 1),
 }
 _KEYWORD_RE = re.compile("|".join(re.escape(k) for k in sorted(KEYWORDS, key=len, reverse=True)))
@@ -69,6 +69,20 @@ _STRONG_DAMAGE_RE = re.compile(r"(털렸|해킹당|모르는\s*(출금|결제|�
 _IMMINENT_RE = re.compile(r"(눌러도|클릭해도|사인해도|서명해도|도장 찍어도|사인할까|서명할까|찍을까|보내도 돼|입금해도)")
 # 금융 용어 통역 ('DSR이 뭐야?') → 일상 메이트가 2줄로 풀어줌, 전문 제안 안 함
 _TERM_Q_RE = re.compile(r"(뭐야|뭐예요|뭐에요|뭐임|뭔데|무슨 뜻|뜻이 뭐|가 뭐지|이 뭐지)\s*\??\s*$")
+
+# 전문 상담을 마무리하고 일상으로 돌아가려는 말
+_RETURN_DAILY_RE = re.compile(r"((일상|수다|원래|처음).{0,6}(돌아|가자|갈래|할래|가고))|그만할래|그만 할래|끝낼래|이제 됐어|나갈래")
+# 마무리 인사 (전문 메이트가 한 번 받아주고 '일상으로' 칩을 띄운다)
+_CLOSING_RE = re.compile(r"^(고마워|고맙|감사|땡큐|ㄱㅅ|알겠어|알았어|오케이|ㅇㅋ|됐어|그래|좋아)")
+
+
+def wants_daily(text: str) -> bool:
+    return bool(_RETURN_DAILY_RE.search(text))
+
+
+def is_closing(text: str) -> bool:
+    return bool(_CLOSING_RE.search(text.strip()))
+
 
 MIN_SCORE = 2.0  # 최고 점수가 이보다 낮으면 잡담으로 본다
 

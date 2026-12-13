@@ -159,6 +159,10 @@ DAILY_MONEY: list[tuple[tuple[str, ...], str, ToolCall | None, list[str]]] = [
      "대신 참으면 그 돈 비상금박스에 '참았음 저축'으로 넣어두자.",
      ToolCall(name="emergency_box_save", summary="참았음 저축 180,000원 → 비상금박스"),
      ["참을게, 저축해줘", "그래도 살래!", "생활비 얼마 남았어?"]),
+    (("이체", "송금", "보내"),
+     "누구한테 얼마 보낼지만 말해주면 퀵이체 화면에 채워둘게. 실제로 보내기 전엔 꼭 본인 확인을 거쳐.",
+     ToolCall(name="quick_transfer", summary="받는 사람·금액 채워서 퀵이체"),
+     ["엄마한테 10만 원", "자주 보내는 사람 보여줘", "이체 한도 얼마야?"]),
     (("잔액", "고정비", "자동이체", "통장 괜찮", "나가는데", "생활비"),
      "이번 주 나갈 월세랑 카드값을 합치면 잔액보다 조금 많아 보여. "
      "부족한 만큼만 다른 은행 통장에서 채워둘까?",
@@ -212,7 +216,7 @@ class DemoGenerator:
         turn = self._pick(ctx).model_copy(deep=True)
         if ctx.handoff_from and ctx.intro_hint and ctx.situation == "chat":
             narr, intro = _line(ctx.intro_hint)
-            turn.reply_bubbles = [intro, turn.reply_bubbles[0]]
+            turn.reply_bubbles = [intro, turn.reply_bubbles[-1]]   # 인사 + 본론(마지막 말풍선)
             turn.action_narration = narr or turn.action_narration
         return turn
 
@@ -266,6 +270,7 @@ class DemoGenerator:
         if ctx.mode == "specialist":
             # 전문 모드에서 '고마워' 같은 잡담, 또는 다른 영역인데 제안을 안 하기로 한 경우
             if ctx.route.domain == Domain.SMALLTALK:
+                # 여기까지 오는 건 '고마워' 같은 마무리 인사뿐 (다른 잡담은 일상 메이트로 넘어감)
                 return _t("", c.default_sticker, SPECIALIST_ACK[c.id], ["다른 것도 물어볼래", "일상 대화로 돌아갈래"])
             return SPECIALIST_DEFAULT[c.id]
 

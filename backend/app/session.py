@@ -1,19 +1,28 @@
-"""L5 메모리 중 L1(영구 대화)·체크리스트·케미·전환 상태의 인메모리 구현.
+"""L5 메모리 중 L1(영구 대화)·과업 보드·케미·전환 상태.
 
-지금은 프로토타입용 단일 프로세스 저장소다. 실제 배포 시 Redis 등으로 바꿀 때
-SessionStore 인터페이스(get/create/get_or_create)만 유지하면 된다.
+저장소는 두 가지다.
+- MemorySessionStore : 테스트용. 프로세스가 끝나면 사라진다.
+- SqliteSessionStore : 기본값. 서버를 재시작해도 세션이 남는다 (backend/data/sessions.db).
+나중에 Redis 등으로 바꿀 때는 SessionStore 의 get/create/save 만 구현하면 된다.
 """
 from __future__ import annotations
 
+import json
+import sqlite3
+import time
 import uuid
 from collections import deque
 from dataclasses import dataclass, field
+from pathlib import Path
 from threading import Lock
-from typing import Literal
+from typing import Any, Literal, Protocol
 
 from .schemas import CHARACTER_IDS, Domain, HandoffOffer
 
 Role = Literal["user", "mate"]
+
+# 화면 복원용으로 보관하는 최대 메시지 수 (LLM 프롬프트엔 이 중 최근 몇 턴만 쓴다)
+TRANSCRIPT_LIMIT = 200
 
 
 @dataclass
@@ -37,7 +46,7 @@ class SessionState:
     daily_mate: str
     active_character: str
     mode: Literal["daily", "specialist"] = "daily"
-    history: deque[Message] = field(default_factory=lambda: deque(maxlen=40))
+    history: deque[Message] = field(default_factory=lambda: deque(maxlen=TRANSCRIPT_LIMIT))
     checklist: list[str] = field(default_factory=list)
     chemi: dict[str, int] = field(default_factory=lambda: {c: 0 for c in CHARACTER_IDS})
     pending_offer: PendingOffer | None = None
@@ -60,8 +69,72 @@ class SessionState:
     def suppress(self, domain: Domain, turns: int) -> None:
         self.declined_until[domain.value] = self.turns_used + turns
 
+    # ---------- 직렬화 ----------
 
-class SessionStore:
+    def to_dict(self) -> dict[str, Any]:
+        p = self.pending_offer
+        return {
+            "id": self.id,
+            "daily_mate": self.daily_mate,
+            "active_character": self.active_character,
+            "mode": self.mode,
+            "history": [{"role": m.role, "text": m.text, "character": m.character} for m in self.history],
+            "checklist": self.checklist,
+            "chemi": self.chemi,
+            "pending_offer": None if p is None else {
+                "offer": p.offer.model_dump(), "domain": p.domain.value,
+                "user_text": p.user_text, "turn_index": p.turn_index,
+            },
+            "declined_until": self.declined_until,
+            "return_stack": self.return_stack,
+            "turns_used": self.turns_used,
+            "shares": self.shares,
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "SessionState":
+        p = d.get("pending_offer")
+        return cls(
+            id=d["id"],
+            daily_mate=d["daily_mate"],
+            active_character=d["active_character"],
+            mode=d.get("mode", "daily"),
+            history=deque((Message(**m) for m in d.get("history", [])), maxlen=TRANSCRIPT_LIMIT),
+            checklist=list(d.get("checklist", [])),
+            chemi={**{c: 0 for c in CHARACTER_IDS}, **d.get("chemi", {})},
+            pending_offer=None if not p else PendingOffer(
+                offer=HandoffOffer.model_validate(p["offer"]), domain=Domain(p["domain"]),
+                user_text=p["user_text"], turn_index=p["turn_index"],
+            ),
+            declined_until=dict(d.get("declined_until", {})),
+            return_stack=list(d.get("return_stack", [])),
+            turns_used=int(d.get("turns_used", 0)),
+            shares=int(d.get("shares", 0)),
+        )
+
+
+def _new_state(daily_mate: str) -> SessionState:
+    return SessionState(id=uuid.uuid4().hex, daily_mate=daily_mate, active_character=daily_mate)
+
+
+class SessionStore(Protocol):
+    def get(self, session_id: str) -> SessionState | None: ...
+    def create(self, daily_mate: str) -> SessionState: ...
+    def save(self, state: SessionState) -> None: ...
+
+    def get_or_create(self, session_id: str | None, daily_mate: str) -> SessionState: ...
+
+
+class _GetOrCreate:
+    def get_or_create(self, session_id: str | None, daily_mate: str) -> SessionState:
+        if session_id:
+            found = self.get(session_id)  # type: ignore[attr-defined]
+            if found:
+                return found
+        return self.create(daily_mate)  # type: ignore[attr-defined]
+
+
+class MemorySessionStore(_GetOrCreate):
     def __init__(self) -> None:
         self._sessions: dict[str, SessionState] = {}
         self._lock = Lock()
@@ -71,14 +144,70 @@ class SessionStore:
 
     def create(self, daily_mate: str) -> SessionState:
         with self._lock:
-            sid = uuid.uuid4().hex
-            state = SessionState(id=sid, daily_mate=daily_mate, active_character=daily_mate)
-            self._sessions[sid] = state
+            state = _new_state(daily_mate)
+            self._sessions[state.id] = state
             return state
 
-    def get_or_create(self, session_id: str | None, daily_mate: str) -> SessionState:
-        if session_id:
-            found = self.get(session_id)
-            if found:
-                return found
-        return self.create(daily_mate)
+    def save(self, state: SessionState) -> None:
+        self._sessions[state.id] = state
+
+
+class SqliteSessionStore(_GetOrCreate):
+    """세션 하나를 JSON 한 줄로 저장한다. 프로토타입 규모에선 이걸로 충분하다.
+
+    같은 세션 객체를 요청 사이에 캐시해 두지 않고 매번 DB 에서 읽는다.
+    그래야 서버를 재시작하거나 워커가 여러 개여도 같은 상태를 본다.
+    """
+
+    def __init__(self, path: str | Path, ttl_days: int = 30) -> None:
+        self.path = Path(path)
+        self.ttl_days = ttl_days
+        self._lock = Lock()
+        self._db: sqlite3.Connection | None = None
+
+    @property
+    def _conn(self) -> sqlite3.Connection:
+        """첫 요청 때 연결한다. 모듈 import(테스트 수집 등)만으로 DB 파일이 생기지 않게."""
+        if self._db is None:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            conn = sqlite3.connect(self.path, check_same_thread=False)
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS sessions ("
+                " id TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at REAL NOT NULL)"
+            )
+            # 오래 안 쓴 세션 정리
+            conn.execute("DELETE FROM sessions WHERE updated_at < ?", (time.time() - self.ttl_days * 86400,))
+            conn.commit()
+            self._db = conn
+        return self._db
+
+    def get(self, session_id: str) -> SessionState | None:
+        with self._lock:
+            row = self._conn.execute("SELECT data FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        if not row:
+            return None
+        try:
+            return SessionState.from_dict(json.loads(row[0]))
+        except (KeyError, ValueError, TypeError):
+            return None  # 스키마가 바뀐 옛 세션은 새로 시작
+
+    def create(self, daily_mate: str) -> SessionState:
+        state = _new_state(daily_mate)
+        self.save(state)
+        return state
+
+    def save(self, state: SessionState) -> None:
+        data = json.dumps(state.to_dict(), ensure_ascii=False)
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO sessions (id, data, updated_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
+                (state.id, data, time.time()),
+            )
+            self._conn.commit()
+
+    def close(self) -> None:
+        if self._db is not None:
+            self._db.close()
+            self._db = None

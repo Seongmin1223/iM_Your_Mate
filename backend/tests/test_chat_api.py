@@ -12,7 +12,8 @@ from app.llm.gemini import GeminiGenerator
 from app.main import create_app, typing_ms
 from app.schemas import Domain, RouteDecision
 
-FAST = dict(llm_provider="demo", typing_min_ms=0, typing_ms_per_char=0, typing_max_ms=0)
+FAST = dict(llm_provider="demo", typing_min_ms=0, typing_ms_per_char=0, typing_max_ms=0,
+            session_backend="memory")
 
 
 @pytest.fixture
@@ -322,3 +323,48 @@ def test_mate_change_does_not_count_as_ignoring_offer(client):
     chat("카드값이 왜 이래?")
     body = chat(change_daily_mate="kkeokjeong")
     assert not any("재권유" in n for n in body["guardrail_notes"])
+
+
+# ---------- 전문 상담 종료 → 일상 메이트 복귀 ----------
+
+def _into_d(client, daily="woody"):
+    chat = Chat(client, daily)
+    chat(target_character="kkeokjeong")
+    chat("자취방 계약서 괜찮나?")
+    return chat
+
+
+def test_return_phrase_goes_back_to_daily_mate(client):
+    # 화면에서 나온 버그: '일상 대화로 돌아갈래' 칩을 눌러도 iM꺽정이 계속 답함
+    chat = _into_d(client)
+    body = chat("일상 대화로 돌아갈래")
+    assert body["mode"] == "daily" and body["active_character"] == "woody"
+    assert body["handoff"]["reason"] == "daily" and body["handoff"]["bridge"]["sticker_id"].startswith("kkeokjeong_")
+    assert "다시 왔네" in body["turn"]["reply_bubbles"][0]          # 우디의 복귀 환영 인사
+
+
+def test_daily_money_topic_in_specialist_returns_to_daily(client):
+    # 화면에서 나온 버그: '이체를 할 예정이야'에 iM꺽정이 '고맙긴!'으로 답함
+    chat = _into_d(client)
+    body = chat("이체를 할 예정이야")
+    assert body["mode"] == "daily" and body["active_character"] == "woody"
+    assert body["turn"]["tool_call"]["name"] == "quick_transfer"
+    assert len(body["turn"]["reply_bubbles"]) == 2              # 복귀 인사 + 이체 안내
+
+
+def test_offtopic_smalltalk_in_specialist_returns_to_daily(client):
+    chat = _into_d(client, daily="dandi")
+    body = chat("오늘 날씨 좋다")
+    assert body["mode"] == "daily" and body["active_character"] == "dandi"
+
+
+def test_thanks_in_specialist_stays_with_chip(client):
+    chat = _into_d(client)
+    body = chat("고마워!")
+    assert body["mode"] == "specialist" and body["active_character"] == "kkeokjeong"
+    assert "일상 대화로 돌아갈래" in body["turn"]["suggested_replies"]
+
+
+def test_term_question_in_specialist_stays(client):
+    chat = _into_d(client)
+    assert chat("대항력이 뭐야?")["active_character"] == "kkeokjeong"

@@ -146,6 +146,12 @@ class CharacterPublic(BaseModel):
     default_sticker: str     # 평상시 표정 (화면에선 이 경우 스티커를 생략)
 
 
+class SessionMessage(BaseModel):
+    role: Literal["user", "mate"]
+    text: str
+    character: CharacterId | None = None
+
+
 class SessionView(BaseModel):
     session_id: str
     mode: ChatMode

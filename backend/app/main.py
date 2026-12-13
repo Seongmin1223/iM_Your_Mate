@@ -22,8 +22,8 @@ from .gateway.quota import can_chat, quota_left
 from .llm.base import TurnGenerator
 from .llm.demo import DemoGenerator
 from .orchestration.orchestrator import Orchestrator, TurnResult
-from .schemas import CharacterPublic, ChatRequest, ChatResponse, SessionView
-from .session import SessionState, SessionStore
+from .schemas import CharacterPublic, ChatRequest, ChatResponse, SessionMessage, SessionView
+from .session import MemorySessionStore, SessionState, SessionStore, SqliteSessionStore
 
 FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
 QUOTA_MESSAGE = "오늘 체험 대화를 다 썼어요. 친구에게 공유하면 2회 더 대화할 수 있어요."
@@ -36,6 +36,12 @@ def build_generator(settings: Settings) -> TurnGenerator:
     return DemoGenerator()
 
 
+def build_store(settings: Settings) -> SessionStore:
+    if settings.session_backend == "memory":
+        return MemorySessionStore()
+    return SqliteSessionStore(settings.session_db_path, ttl_days=settings.session_ttl_days)
+
+
 def typing_ms(text: str, settings: Settings) -> int:
     """'입력 중' 표시를 최소 몇 ms 보여줄지. 실제 LLM 이 더 오래 걸리면 그만큼 자연히 길어진다."""
     return max(settings.typing_min_ms, min(settings.typing_max_ms, len(text) * settings.typing_ms_per_char))
@@ -46,13 +52,14 @@ def _sse(event: str, data: Any) -> str:
 
 
 def create_app(settings: Settings | None = None, generator: TurnGenerator | None = None,
-               registry: CharacterRegistry | None = None, serve_frontend: bool = True) -> FastAPI:
+               registry: CharacterRegistry | None = None, serve_frontend: bool = True,
+               store: SessionStore | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     registry = registry or load_registry()
     generator = generator or build_generator(settings)
     fallback = DemoGenerator() if generator.is_live else None
     orchestrator = Orchestrator(settings, registry, generator, fallback=fallback)
-    store = SessionStore()
+    store = store or build_store(settings)
 
     app = FastAPI(title="iM your mate API", version="0.2.0")
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins,
@@ -92,7 +99,9 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
     @app.post("/api/chat", response_model=ChatResponse)
     async def chat(req: ChatRequest) -> ChatResponse:
         state = open_session(req)
-        return to_response(state, await orchestrator.run_turn(state, req))
+        result = await orchestrator.run_turn(state, req)
+        store.save(state)
+        return to_response(state, result)
 
     @app.post("/api/chat/stream")
     async def chat_stream(req: ChatRequest) -> StreamingResponse:
@@ -105,6 +114,7 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
         async def work() -> None:
             try:
                 result = await orchestrator.run_turn(state, req, emit)
+                store.save(state)
                 await queue.put(("turn", to_response(state, result).model_dump(mode="json")))
             except Exception as e:  # 스트림 도중 오류도 이벤트로 알린다
                 await queue.put(("error", {"detail": str(e)[:200]}))
@@ -143,12 +153,22 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
             raise HTTPException(status_code=404, detail="세션 없음")
         return view(state)
 
+    @app.get("/api/sessions/{session_id}/messages", response_model=list[SessionMessage])
+    async def get_messages(session_id: str, limit: int = 100) -> list[SessionMessage]:
+        """새로고침 후 대화창 복원용. 저장된 건 마스킹된 텍스트뿐이다."""
+        state = store.get(session_id)
+        if not state:
+            raise HTTPException(status_code=404, detail="세션 없음")
+        msgs = list(state.history)[-max(1, min(limit, 200)):]
+        return [SessionMessage(role=m.role, text=m.text, character=m.character) for m in msgs]  # type: ignore[arg-type]
+
     @app.post("/api/sessions/{session_id}/share", response_model=SessionView)
     async def share(session_id: str) -> SessionView:
         state = store.get(session_id)
         if not state:
             raise HTTPException(status_code=404, detail="세션 없음")
         state.shares += 1
+        store.save(state)
         return view(state)
 
     if serve_frontend and FRONTEND_DIR.is_dir():
