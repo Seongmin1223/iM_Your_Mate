@@ -13,19 +13,23 @@ const CTA = {
 const TOOL = {
   quick_transfer: "원탭 퀵이체", moim_account: "AI 모임통장", emergency_box_save: "비상금박스 저축",
   balance_fill: "잔액 채우기", set_goal: "목표 적금 설정", oneshot_limit_check: "원샷 한도조회",
+  fx_exchange: "외화 환전",
 };
 
 const S = { chars: {}, order: [], session: null, daily: null, active: null, mode: "daily", busy: false, engine: "",
-            afterStart: null };
+            afterStart: null, notifs: [], subs: [], events: [] };
+const ACTION_LABEL = { proceed: "바로 진행", later: "나중에", stop: "그만 알려줘" };
 
-// 홈 '오늘의 메이트 한마디' (알림을 대화·실행으로 이어주는 진입점)
-const NUDGE_MSG = "이번 주 월세랑 카드값 나가는데 통장 괜찮아?";
-const NUDGE_LINE = {
-  dandi: "이번 주에 월세랑 카드값이 같이 나가! 통장 잔액 괜찮은지 나랑 같이 확인해 볼래?",
-  ttokdi: "이번 주에 월세랑 카드값이 겹쳐. 잔액 기준으로 딱 계산해 줄까?",
-  woody: "이번 주 월세랑 카드값이 같이 나가. 잔액이 조금 빠듯해 보여서, 같이 볼래?",
-  kkeokjeong: "이번 주 월세랑 카드값이 한꺼번에 나가는구먼! 통장 사정 한번 같이 살펴보세!",
+// 캐릭터 이미지 다양화: 상황별로 다른 스티커(전신 일러스트)를 쓴다
+const PIC = {
+  rep:    { dandi: "dandi_proud", ttokdi: "ttokdi_cheer", woody: "woody_wizard", kkeokjeong: "kkeokjeong_laugh" },  // 대표 이미지
+  enter:  { dandi: "dandi_proud", ttokdi: "ttokdi_scan", woody: "woody_comfort", kkeokjeong: "kkeokjeong_shield" }, // 대화에 들어올 때
+  good:   { dandi: "dandi_alert", ttokdi: "ttokdi_cheer", woody: "woody_bell", kkeokjeong: "kkeokjeong_laugh" },    // 좋은 소식 알림
+  risk:   { dandi: "dandi_panic", ttokdi: "ttokdi_sweat", woody: "woody_awake", kkeokjeong: "kkeokjeong_shock" },  // 위험 알림
+  done:   { dandi: "dandi_proud", ttokdi: "ttokdi_cheer", woody: "woody_wizard", kkeokjeong: "kkeokjeong_shield" }, // 1탭 실행 완료
+  offer:  { dandi: "dandi_alert", ttokdi: "ttokdi_scan", woody: "woody_bell", kkeokjeong: "kkeokjeong_suspect" },  // 알림 부탁 제안
 };
+const pic = (kind, id) => STICKER(PIC[kind][id]);
 
 // 새로고침해도 대화가 이어지도록 세션 id 를 브라우저에 기억한다 (대화 내용은 서버에만 있음)
 const SAVE_KEY = "iMYourMate.session";
@@ -49,7 +53,7 @@ async function init() {
   list.forEach((c) => {
     const b = document.createElement("button");
     b.className = "mate-card";
-    b.innerHTML = `<img src="${AVATAR(c.id)}" alt=""><b>${c.name}</b><span>${c.tone}</span>`;
+    b.innerHTML = `<img src="${pic("rep", c.id)}" alt=""><b>${c.name}</b><span>${c.tone}</span>`;
     b.onclick = () => start(c.id);
     picker.appendChild(b);
   });
@@ -62,6 +66,11 @@ async function init() {
   $("#change-mate").onclick = openMateSheet;
   $("#sheet-close").onclick = closeMateSheet;
   $("#new-chat").onclick = resetConversation;
+  $("#new-context").onclick = () => { if (!S.busy && S.session) $("#reset-sheet").classList.remove("hidden"); };
+  $("#reset-close").onclick = () => $("#reset-sheet").classList.add("hidden");
+  $("#reset-sheet").onclick = (e) => { if (e.target.id === "reset-sheet") $("#reset-sheet").classList.add("hidden"); };
+  $("#reset-keep").onclick = () => resetContext(false);
+  $("#reset-clear").onclick = () => resetContext(true);
   $("#mate-sheet").onclick = (e) => { if (e.target.id === "mate-sheet") closeMateSheet(); };
   $("#composer").onsubmit = (e) => {
     e.preventDefault();
@@ -72,6 +81,8 @@ async function init() {
   };
 
   await restore();
+  try { S.events = await (await fetch("/api/triggers/events")).json(); } catch { S.events = []; }
+  await refreshTriggers();
   renderHome();
 }
 
@@ -82,12 +93,16 @@ function bindAppShell() {
   $("#promo").onclick = () => openChat();
   $("#quick-mate").onclick = () => openChat();
   $("#chat-back").onclick = closeChat;
-  $("#nudge-go").onclick = () => {
-    $("#nudge").classList.add("hidden");
-    openChat(() => send({ message: NUDGE_MSG }, NUDGE_MSG));
-  };
-  $("#nudge-later").onclick = () => { $("#nudge").classList.add("hidden"); toast("메이트가 나중에 다시 알려줄게요"); };
+  $("#nudge-go").onclick = () => { const n = latestUnread(); if (n) openNotification(n.id); };
+  $("#nudge-later").onclick = () => { $("#nudge").classList.add("hidden"); toast("알림함에서 언제든 다시 볼 수 있어요"); };
   $("#nudge-close").onclick = () => $("#nudge").classList.add("hidden");
+  $("#bell").onclick = openNotifSheet;
+  $("#demo-btn").onclick = openDemoSheet;
+  $("#demo-btn-2").onclick = openDemoSheet;
+  $("#sub-reset").onclick = resetSubscriptions;
+  $("#push").onclick = () => { const id = $("#push").dataset.id; hidePush(); if (id) openNotification(id); };
+  document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => $(`#${b.dataset.close}`).classList.add("hidden")));
+  ["#notif-sheet", "#demo-sheet"].forEach((s) => ($(s).onclick = (e) => { if (e.target === $(s)) $(s).classList.add("hidden"); }));
   $("#hide-amount").onchange = (e) => $("#phone").classList.toggle("amount-hidden", e.target.checked);
   document.querySelectorAll("[data-demo]").forEach((b) => (b.onclick = () => toast("데모에서는 메이트 기능만 동작해요")));
   const tick = () => {
@@ -105,11 +120,8 @@ function renderHome() {
   [face, ...S.order.filter((id) => id !== face)].forEach((id) => faces.appendChild(img(AVATAR(id))));
   $("#fab-img").src = AVATAR(face);
   $("#quick-mate-img").src = AVATAR(face);
-  $("#nudge-avatar").src = AVATAR(face);
-  $("#nudge-name").textContent = S.daily ? S.chars[face].name : "iM your mate";
-  $("#nudge-text").textContent = S.daily ? NUDGE_LINE[face]
-    : "월세·카드값이 한꺼번에 나가는 주예요. 일상 메이트를 골라서 같이 확인해 볼까요?";
-  $("#nudge-go").textContent = S.daily ? "같이 확인하기" : "메이트 고르고 확인하기";
+  renderNudge();
+  renderBell();
 }
 
 function switchScreen(name) {
@@ -117,6 +129,7 @@ function switchScreen(name) {
   document.querySelectorAll(".tb").forEach((b) => b.classList.toggle("on", b.dataset.screen === name));
   $("#phone").classList.toggle("white-top", name !== "home");
   if (name === "benefits") renderChemi();
+  if (name === "all") refreshTriggers();
 }
 
 // 대화 화면 열기. after: 메이트가 정해진 뒤 실행할 동작 (첫 진입이면 고른 직후 실행)
@@ -144,6 +157,7 @@ function closeChat() {
   ["#tabbar", "#fab"].forEach((s) => $(s).classList.remove("hidden"));
   $("#phone").classList.toggle("white-top", $("#screen-home").classList.contains("hidden"));
   renderHome();
+  refreshTriggers();
 }
 
 async function renderChemi() {
@@ -191,7 +205,8 @@ async function restore() {
     const v = await res.json();
     const msgs = await (await fetch(`/api/sessions/${prev.session}/messages`)).json();
     Object.assign(S, { session: v.session_id, daily: v.daily_mate, active: v.active_character, mode: v.mode });
-    msgs.forEach((m) => (m.role === "user" ? userBubble(m.text) : mateMessage(m.character, "", [m.text], null)));
+    msgs.forEach((m) => (m.role === "user" ? userBubble(m.text)
+      : m.role === "divider" ? divider() : mateMessage(m.character, "", [m.text], null)));
     system("이전 대화를 이어서 불러왔어요");
     const chips = [];
     const back = v.return_stack[v.return_stack.length - 1];
@@ -213,6 +228,30 @@ function showMain() {
 function defaultChips() {
   return ["오늘 야근 힘들어", "친구 축의금 얼마가 적당해?", "DSR이 뭐야?"].map((t) => ({ label: t, payload: { message: t } }));
 }
+
+// '새 대화': AI 맥락만 끊기(clear=false) 또는 화면까지 지우기(clear=true)
+async function resetContext(clear) {
+  $("#reset-sheet").classList.add("hidden");
+  if (S.busy || !S.session) return;
+  try {
+    const res = await fetch(`/api/sessions/${S.session}/reset-context?clear=${clear}`, { method: "POST" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const v = await res.json();
+    Object.assign(S, { daily: v.daily_mate, active: v.active_character, mode: v.mode });
+  } catch (err) {
+    toast(`새 대화를 시작하지 못했어요 (${err.message})`);
+    return;
+  }
+  removeTyping();
+  if (clear) $("#messages").innerHTML = "";
+  else divider();
+  showView("chat");
+  updateHeader();
+  system(`${S.chars[S.daily].name}${josa(S.chars[S.daily].name)} 새 대화를 기다리고 있어요`);
+  setChips(defaultChips());
+}
+
+function divider() { push(el("div", "divider", "여기부터 새 대화")); }
 
 function resetConversation() {
   if (S.busy || !confirm("지금 대화를 끝내고 새로 시작할까요? (일상 메이트부터 다시 골라요)")) return;
@@ -316,7 +355,7 @@ function renderTurn(r) {
   S.active = r.active_character;
   saved.store();
   S.mode = r.mode;
-  S.engine = r.engine;
+  if (r.engine !== "trigger-template") S.engine = r.engine;
   if (r.handoff && !r.handoff.bridge && r.handoff.reason === "daily") system("일상 대화창으로 돌아왔어요");
   updateHeader();
 
@@ -331,14 +370,32 @@ function renderTurn(r) {
   }
   const t = r.turn;
   // 평상시 표정이면 스티커 생략 → 감정이 실린 순간에만 리액션 스티커가 뜬다
-  const sticker = t.sticker_id !== S.chars[r.active_character].default_sticker ? t.sticker_id : null;
+  const id = r.active_character;
+  let sticker = t.sticker_id !== S.chars[id].default_sticker ? t.sticker_id : null;
+  // 평상시 표정이어도 장면이 바뀌는 순간엔 상황별 스티커를 보여준다
+  if (!sticker && r.notification) {
+    sticker = PIC[r.notification.status === "done" ? "done" : r.notification.tone][id];
+  } else if (!sticker && r.handoff && r.handoff.reason !== "daily") {
+    sticker = PIC.enter[id];
+  }
   const col = mateMessage(r.active_character, t.action_narration, t.reply_bubbles, sticker);
   if (t.tool_call) col.appendChild(toolCard(t.tool_call));
   if (t.handoff_cta && t.handoff_cta !== "none") col.appendChild(ctaCard(t.handoff_cta));
   if (r.offer) col.appendChild(offerCard(r.offer));
+  if (t.subscription_offer) col.appendChild(subscriptionCard(t.subscription_offer));
   if (t.checklist_add) system(`📝 과업 보드에 추가: ${t.checklist_add}`);
+  if (r.notification) refreshTriggers();
 
   const chips = [];
+  if (r.notification?.status === "opened") {
+    // 알림에서 이어진 대화: 1탭 행동 칩
+    ["proceed", "later", "stop"].forEach((a) => chips.push({
+      label: ACTION_LABEL[a], payload: { notification_id: r.notification.id, notification_action: a },
+      cls: a === "proceed" ? "return" : "",
+    }));
+    setChips(chips);
+    return;
+  }
   if (r.return_to) {
     const back = S.chars[r.return_to];
     chips.push({ label: `↩ ${back.name}한테 돌아가기`, payload: { target_character: r.return_to }, cls: "return" });
@@ -450,7 +507,7 @@ function renderLounge(selector) {
     const c = S.chars[id];
     const card = el("div", "area");
     const head = el("button", "area-head");
-    head.innerHTML = `<img src="${AVATAR(id)}" alt=""><div><b>${c.area_name}</b><span>${c.name} · ${c.title}</span></div><span class="area-code">${c.area}</span>`;
+    head.innerHTML = `<img src="${pic("rep", id)}" alt=""><div><b>${c.area_name}</b><span>${c.name} · ${c.title}</span></div><span class="area-code">${c.area}</span>`;
     head.onclick = () => openArea(id);
     const tasks = el("div", "tasks");
     c.quick_tasks.forEach((task) => {
@@ -479,6 +536,167 @@ async function refreshBoard() {
   v.checklist.forEach((item) => list.appendChild(el("li", "", item)));
 }
 
+// ---------- 트리거 레이어: 대화 내 구독 → 결정 순간 → 대화창 직행 ----------
+function subscriptionCard(o) {
+  const card = el("div", "card sub-offer");
+  card.appendChild(el("div", "tag", `🔔 알림 부탁하기 · ${o.title}`));
+  const body = el("div", "sub-body-row");
+  body.appendChild(img(pic("offer", o.owner), "sub-pic"));
+  body.appendChild(el("div", "q", o.question));
+  card.appendChild(body);
+  const btns = el("div", "btns");
+  const yes = el("button", "btn primary", "응, 알려줘");
+  const no = el("button", "btn ghost", "괜찮아");
+  yes.onclick = async () => {
+    disable(card);
+    try {
+      const res = await fetch(`/api/sessions/${S.session}/subscriptions/accept`, { method: "POST" });
+      if (!res.ok) throw new Error((await res.json()).detail);
+      const r = await res.json();
+      mateMessage(r.owner, "", [r.reply], null);
+      system(`🔔 '${r.subscription.title}' 알림을 부탁했어요 · 전체 > 내 메이트 알림에서 관리`);
+      refreshTriggers();
+    } catch (err) { toast(`구독하지 못했어요 (${err.message})`); }
+  };
+  no.onclick = async () => {
+    disable(card);
+    await fetch(`/api/sessions/${S.session}/subscriptions/decline`, { method: "POST" }).catch(() => {});
+    system("알겠어요, 이 알림은 다시 묻지 않을게요");
+  };
+  btns.append(yes, no);
+  card.appendChild(btns);
+  return card;
+}
+
+async function refreshTriggers() {
+  if (!S.session) { S.notifs = []; S.subs = []; renderNudge(); renderBell(); renderSubList(); return; }
+  try {
+    [S.notifs, S.subs] = await Promise.all([
+      fetch(`/api/sessions/${S.session}/notifications`).then((r) => (r.ok ? r.json() : [])),
+      fetch(`/api/sessions/${S.session}/subscriptions`).then((r) => (r.ok ? r.json() : [])),
+    ]);
+  } catch { /* 무시 */ }
+  renderNudge();
+  renderBell();
+  renderSubList();
+}
+
+function latestUnread() { return S.notifs.find((n) => n.status === "unread"); }
+
+function renderNudge() {
+  const n = latestUnread();
+  $("#nudge").classList.toggle("hidden", !n);
+  if (!n) return;
+  $("#nudge-avatar").src = pic(n.tone === "risk" ? "risk" : "good", n.owner);
+  $("#nudge-name").textContent = S.chars[n.owner].name;
+  $("#nudge-title").textContent = n.tone === "risk" ? "⚠ 지금 확인이 필요해요" : "오늘의 메이트 한마디";
+  $("#nudge-text").textContent = n.text;
+}
+
+function renderBell() {
+  const count = S.notifs.filter((n) => n.status === "unread").length;
+  $("#bell-badge").textContent = count;
+  $("#bell-badge").classList.toggle("hidden", !count);
+}
+
+function openNotifSheet() {
+  const list = $("#notif-list");
+  list.innerHTML = "";
+  if (!S.notifs.length) list.appendChild(el("li", "empty", "아직 알림이 없어요. 메이트와 대화하다 '알려줄까?'에 응해보세요."));
+  const STATUS = { unread: "새 알림", opened: "열어봄", done: "실행 완료", later: "나중에", stopped: "그만 받기" };
+  S.notifs.forEach((n) => {
+    const li = el("li", n.status === "unread" ? "" : "read");
+    li.appendChild(img(pic(n.tone === "risk" ? "risk" : "good", n.owner)));
+    const d = el("div");
+    d.appendChild(el("b", "", `${S.chars[n.owner].name} · ${n.title}`));
+    d.appendChild(el("span", "", n.text));
+    d.appendChild(el("span", "st", STATUS[n.status]));
+    li.appendChild(d);
+    li.onclick = () => { $("#notif-sheet").classList.add("hidden"); openNotification(n.id); };
+    list.appendChild(li);
+  });
+  $("#notif-sheet").classList.remove("hidden");
+}
+
+function openDemoSheet() {
+  if (!S.session) { toast("먼저 메이트와 대화를 시작해 보세요"); return; }
+  const box = $("#event-list");
+  box.innerHTML = "";
+  S.events.forEach((ev) => {
+    const subscribed = S.subs.some((s) => s.kind === ev.kind);
+    const b = el("button");
+    b.appendChild(el("b", "", ev.label));
+    b.appendChild(el("span", subscribed ? "on" : "", subscribed ? `구독 중 · ${ev.title}` : `구독 안 함 · ${ev.title}`));
+    b.onclick = () => simulateEvent(ev.id);
+    box.appendChild(b);
+  });
+  $("#demo-sheet").classList.remove("hidden");
+}
+
+async function simulateEvent(eventId) {
+  $("#demo-sheet").classList.add("hidden");
+  const r = await (await fetch(`/api/sessions/${S.session}/simulate/${eventId}`, { method: "POST" })).json();
+  await refreshTriggers();
+  if (!r.notifications.length) { toast(r.message); return; }
+  showPush(r.notifications[0]);
+}
+
+function showPush(n) {
+  const p = $("#push");
+  $("#push-avatar").src = pic(n.tone === "risk" ? "risk" : "good", n.owner);
+  $("#push-title").textContent = `iM뱅크 · ${S.chars[n.owner].name}`;
+  $("#push-text").textContent = n.text;
+  p.dataset.id = n.id;
+  p.classList.toggle("risk", n.tone === "risk");
+  p.classList.remove("hidden");
+  clearTimeout(showPush.timer);
+  showPush.timer = setTimeout(hidePush, 7000);
+}
+
+function hidePush() { $("#push").classList.add("hidden"); }
+
+// 알림 클릭 → 앱 홈이 아니라 그 캐릭터 대화창으로 직행, 알림 문구가 첫 말풍선
+async function openNotification(id) {
+  if (S.busy) return;
+  openChat(async () => {
+    showView("chat");
+    try {
+      const res = await fetch(`/api/sessions/${S.session}/notifications/${id}/open`, { method: "POST" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const r = await res.json();
+      system(`🔔 ${S.chars[r.active_character].name}의 알림에서 이어진 대화예요`);
+      renderTurn(r);
+    } catch (err) { toast(`알림을 열지 못했어요 (${err.message})`); }
+  });
+}
+
+function renderSubList() {
+  const list = $("#sub-list");
+  if (!list) return;
+  list.innerHTML = "";
+  if (!S.subs.length) list.appendChild(el("li", "empty", "부탁한 알림이 없어요"));
+  S.subs.forEach((s) => {
+    const li = el("li");
+    li.appendChild(img(AVATAR(s.owner)));
+    li.appendChild(el("span", "", `${s.title} · ${S.chars[s.owner].name}`));
+    const off = el("button", "", "끄기");
+    off.onclick = async () => {
+      await fetch(`/api/sessions/${S.session}/subscriptions/${s.id}`, { method: "DELETE" });
+      toast("알림을 껐어요");
+      refreshTriggers();
+    };
+    li.appendChild(off);
+    list.appendChild(li);
+  });
+}
+
+async function resetSubscriptions() {
+  if (!S.session || !confirm("메이트에게 부탁한 알림과 거절 기록을 모두 지울까요?")) return;
+  await fetch(`/api/sessions/${S.session}/subscriptions`, { method: "DELETE" });
+  toast("알림 기억을 초기화했어요");
+  refreshTriggers();
+}
+
 // ---------- 일상 메이트 변경 ----------
 function openMateSheet() {
   if (S.busy) return;
@@ -488,7 +706,7 @@ function openMateSheet() {
     const c = S.chars[id];
     const current = id === S.daily;
     const b = el("button", `mate-card${current ? " current" : ""}`);
-    b.innerHTML = `<img src="${AVATAR(id)}" alt=""><b>${c.name}</b><span>${c.tone}</span>` +
+    b.innerHTML = `<img src="${pic("rep", id)}" alt=""><b>${c.name}</b><span>${c.tone}</span>` +
       (current ? '<span class="now">지금 일상 메이트</span>' : "");
     if (current) b.disabled = true;
     else b.onclick = () => { closeMateSheet(); showView("chat"); send({ change_daily_mate: id }); };
@@ -513,6 +731,7 @@ function setComposer(on) {
   $("#send").disabled = !on;
   $("#input").disabled = !on;
   $("#change-mate").disabled = !on;
+  $("#new-context").disabled = !on;
   if (on) $("#input").focus();
 }
 function josa(word) {

@@ -16,14 +16,15 @@
       <header class="home-top">
         <div class="wordmark"><b>iM</b>Bank</div>
         <div class="top-icons">
-          <button class="icon-btn" aria-label="추천" data-demo>
+          <button class="icon-btn" aria-label="시연용 상황 만들기" id="demo-btn">
             <svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3Z"/></svg>
           </button>
           <button class="icon-btn" aria-label="검색" data-demo>
             <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           </button>
-          <button class="icon-btn" aria-label="알림" data-demo>
+          <button class="icon-btn bell" aria-label="알림함" id="bell">
             <svg viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 1 1 12 0v6l1.5 1.5h-15L6 17ZM10 20.5a2 2 0 0 0 4 0"/></svg>
+            <span class="badge hidden" id="bell-badge"></span>
           </button>
         </div>
       </header>
@@ -44,17 +45,17 @@
         <button class="quick-item" data-demo><span class="q-emoji">📄</span><span>전자증명서</span></button>
       </div>
 
-      <!-- 메이트 한마디: 알림을 행동으로 이어주는 카드 -->
-      <div class="panel nudge" id="nudge">
+      <!-- 메이트 한마디: 대화에서 구독한 알림이 실제로 발생했을 때만 뜬다 -->
+      <div class="panel nudge hidden" id="nudge">
         <div class="nudge-head">
           <img id="nudge-avatar" alt="">
-          <div><b id="nudge-name"></b><span>오늘의 메이트 한마디</span></div>
+          <div><b id="nudge-name"></b><span id="nudge-title">오늘의 메이트 한마디</span></div>
           <button class="nudge-close" id="nudge-close" aria-label="닫기">✕</button>
         </div>
         <div class="nudge-bubble" id="nudge-text"></div>
         <div class="nudge-btns">
           <button class="btn ghost" id="nudge-later">다음에</button>
-          <button class="btn primary" id="nudge-go">같이 확인하기</button>
+          <button class="btn primary" id="nudge-go">대화로 보기</button>
         </div>
       </div>
 
@@ -122,6 +123,14 @@
         <div class="search-box">메뉴 검색<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div>
         <h3 class="menu-title">AI 금융 메이트 <small>전문 영역 바로가기</small></h3>
         <div id="areas-all" class="areas"></div>
+        <h3 class="menu-title">내 메이트 알림 <small>대화 중에 내가 부탁한 알림만 와요</small></h3>
+        <div class="panel flat sub-panel">
+          <ul id="sub-list" class="sub-list"></ul>
+          <div class="sub-actions">
+            <button class="btn ghost" id="sub-reset">알림 기억 전체 초기화</button>
+            <button class="btn ghost" id="demo-btn-2">🧪 시연용 상황 만들기</button>
+          </div>
+        </div>
         <h3 class="menu-title">자주 쓰는 메뉴</h3>
         <div class="menu-grid">
           <button data-demo>조회</button><button data-demo>이체</button><button data-demo>환전</button>
@@ -175,6 +184,7 @@
         <nav class="line-tabs">
           <button class="tab active" data-view="chat">대화창</button>
           <button class="tab" data-view="lounge">전문 영역 모아보기</button>
+          <button class="new-context" id="new-context">↻ 새 대화</button>
         </nav>
         <button id="back-daily" class="specialist-bar hidden"></button>
 
@@ -208,7 +218,44 @@
         <p class="sheet-sub">대화 기록과 과업 보드는 그대로 남아요.</p>
         <div id="sheet-list" class="mate-picker"></div>
         <button id="sheet-close" class="btn ghost sheet-close">닫기</button>
-        <button id="new-chat" class="new-chat">대화 새로 시작하기</button>
+        <button id="new-chat" class="new-chat">처음부터 다시 시작 (메이트 다시 고르기)</button>
+      </div>
+    </div>
+
+    <!-- 새 대화 시트 -->
+    <div id="reset-sheet" class="sheet-backdrop hidden">
+      <div class="sheet" role="dialog" aria-label="새 대화 시작">
+        <div class="sheet-title">새 대화를 시작할까요?</div>
+        <p class="sheet-sub">메이트가 이전 대화를 더 이상 참고하지 않아요. 일상 메이트·과업 보드·케미는 그대로예요.</p>
+        <button class="reset-opt" id="reset-keep"><b>이전 대화는 남겨두기</b><span>화면에 구분선만 긋고 이어서 시작해요</span></button>
+        <button class="reset-opt" id="reset-clear"><b>화면까지 깨끗하게 지우기</b><span>이전 대화 기록을 모두 지워요</span></button>
+        <button id="reset-close" class="btn ghost sheet-close">취소</button>
+      </div>
+    </div>
+
+    <!-- 푸시 배너 (시연) -->
+    <button id="push" class="push hidden">
+      <img id="push-avatar" alt="">
+      <div><b id="push-title"></b><span id="push-text"></span></div>
+    </button>
+
+    <!-- 알림함 -->
+    <div id="notif-sheet" class="sheet-backdrop hidden">
+      <div class="sheet tall" role="dialog" aria-label="알림함">
+        <div class="sheet-title">알림함</div>
+        <p class="sheet-sub">대화 중에 부탁한 알림이에요. 누르면 그 메이트 대화창으로 이어져요.</p>
+        <ul id="notif-list" class="notif-list"></ul>
+        <button class="btn ghost sheet-close" data-close="notif-sheet">닫기</button>
+      </div>
+    </div>
+
+    <!-- 시연용 상황 패널 -->
+    <div id="demo-sheet" class="sheet-backdrop hidden">
+      <div class="sheet" role="dialog" aria-label="시연용 상황 만들기">
+        <div class="sheet-title">🧪 시연용 상황 만들기</div>
+        <p class="sheet-sub">실서비스에선 환율·잔액·일정 데이터가 감지하는 '결정 순간'이에요.<br>대화에서 구독한 알림만 발송돼요.</p>
+        <div id="event-list" class="event-list"></div>
+        <button class="btn ghost sheet-close" data-close="demo-sheet">닫기</button>
       </div>
     </div>
 
