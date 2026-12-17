@@ -1,7 +1,9 @@
-"""메이트 꾸미기 상점 카탈로그 및 포인트·장착 로직 (목업).
+"""메이트 꾸미기 상점 카탈로그 및 민트 잎(비금전 리워드)·장착 로직 (목업).
 
-- 현금 결제가 아니라 대화 케미·iM뱅크 기능 체험(프리필)·친구 초대로 모은 '민트 포인트'로 이용한다.
-- 채팅방 테마(실제 UI 스타일 반영), 캐릭터 코스튬(배지·목업), 메이트 에너지 회복(커피 한 잔)을 제공한다.
+규제 준수 원칙:
+- 현금 충전·환전·외부 결제가 불가능한 앱 내 꾸미기 전용 비금전 리워드(전금법 선불전자지급수단 비중첩).
+- 금융상품 가입·대출 조회·이체 실행에는 적립하지 않고, 대화 케미·금융 학습·친구 초대로만 적립(금소법 부당권유 차단).
+- 랜덤 뽑기(가챠) 없이 정가 확정 교환만 제공(확률형 아이템 규제 비중첩).
 """
 from __future__ import annotations
 
@@ -24,10 +26,9 @@ class ShopItem:
     energy_restore: int = 0
 
 
-WELCOME_POINTS = 100
-SHARE_POINTS = 100
-PREFILL_POINTS = 40
-CHEMI_POINT_UNIT = 15
+WELCOME_LEAVES = 100
+SHARE_LEAVES = 100
+CHEMI_LEAF_UNIT = 15
 
 SHOP_ITEMS: tuple[ShopItem, ...] = (
     ShopItem(
@@ -88,6 +89,6 @@ SHOP_ITEMS: tuple[ShopItem, ...] = (
 ITEMS_BY_ID: dict[str, ShopItem] = {it.id: it for it in SHOP_ITEMS}
 
 
-def total_points(chemi: dict[str, int], shares: int, bonus_points: int, spent_points: int) -> int:
-    earned = WELCOME_POINTS + sum(chemi.values()) * CHEMI_POINT_UNIT + shares * SHARE_POINTS + bonus_points
-    return max(0, earned - spent_points)
+def total_leaves(chemi: dict[str, int], shares: int, bonus_leaves: int, spent_leaves: int) -> int:
+    earned = WELCOME_LEAVES + sum(chemi.values()) * CHEMI_LEAF_UNIT + shares * SHARE_LEAVES + bonus_leaves
+    return max(0, earned - spent_leaves)

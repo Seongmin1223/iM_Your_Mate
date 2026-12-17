@@ -360,15 +360,19 @@ def test_mate_shop_theme_costume_invite_and_im_perk(client):
     # 기본 일일 에너지 한도 800 확인
     assert r1["quota_limit"] == 800
 
-    # 상점 조회: 기본 웰컴 포인트 100P 이상 보유
+    # 상점 조회: 기본 웰컴 민트 잎 100잎 이상 보유
     shop = client.get(f"/api/sessions/{sid}/shop").json()
-    assert shop["points"] >= 100 and len(shop["items"]) == 6
+    assert shop["leaves"] >= 100 and len(shop["items"]) == 6
 
-    # 채팅방 테마 구매 및 즉시 장착 (80P)
+    # 금소법 준수: 사전 입력(금융거래) 확인은 민트 잎을 적립하지 않는다
+    client.post(f"/api/sessions/{sid}/prefill/confirm")
+    assert client.get(f"/api/sessions/{sid}/shop").json()["leaves"] == shop["leaves"]
+
+    # 채팅방 테마 확정 교환 및 즉시 장착 (80잎)
     bought = client.post(f"/api/sessions/{sid}/shop/theme_mint_night").json()
-    assert bought["equipped_theme"] == "theme_mint_night" and bought["points"] == shop["points"] - 80
+    assert bought["equipped_theme"] == "theme_mint_night" and bought["leaves"] == shop["leaves"] - 80
 
-    # 친구 초대 전용 코스튬은 초대 전 구매 불가(400) → /share 후 무료 해금·장착 성공
+    # 친구 초대 전용 코스튬은 초대 전 교환 불가(400) → /share 후 무료 해금·장착 성공
     assert client.post(f"/api/sessions/{sid}/shop/costume_woody_camping").status_code == 400
     client.post(f"/api/sessions/{sid}/share")
     unlocked = client.post(f"/api/sessions/{sid}/shop/costume_woody_camping").json()
@@ -378,7 +382,7 @@ def test_mate_shop_theme_costume_invite_and_im_perk(client):
     perked = client.post(f"/api/sessions/{sid}/perk/toggle").json()
     assert perked["im_perk_active"] is True and perked["quota_limit"] == 1800
 
-    # 커피 선물로 에너지 회복 (60P)
+    # 커피 선물로 에너지 회복 (60잎)
     restored = client.post(f"/api/sessions/{sid}/shop/perk_energy_coffee").json()
     assert restored["quota_left"] == restored["quota_limit"]
 

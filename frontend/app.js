@@ -658,7 +658,7 @@ function applyShopData(data) {
   applyShopVisuals();
   renderQuota();
 
-  $("#shop-points").textContent = `${data.points}P`;
+  $("#shop-points").textContent = `${data.leaves}잎`;
   $("#perk-toggle").textContent = data.im_perk_active
     ? "🌟 iM 주거래 우대 적용 중 (에너지 2배)"
     : "🌟 iM 주거래 우대 체험 (에너지 2배)";
@@ -672,11 +672,11 @@ function applyShopData(data) {
     const head = el("div", "shop-row-head");
     head.append(el("span", "mem-cat", it.badge), el("b", "", it.name));
     info.append(head, el("span", "shop-desc", it.desc));
-    const btnLabel = it.kind === "energy" ? `${it.price}P 선물`
+    const btnLabel = it.kind === "energy" ? `${it.price}잎 선물`
       : it.equipped ? "착용 중"
       : it.owned ? "착용하기"
       : it.invite_required > 0 ? `친구 ${it.invite_required}명 초대`
-      : `${it.price}P 구매`;
+      : `${it.price}잎 교환`;
     const btn = el("button", `shop-btn${it.equipped ? " on" : ""}`, btnLabel);
     btn.onclick = () => useShopItem(it.id);
     row.append(info, btn);
@@ -713,7 +713,7 @@ async function inviteFriend() {
   if (!S.session) { toast("먼저 메이트와 대화를 시작해 보세요"); return; }
   const res = await fetch(`/api/sessions/${S.session}/share`, { method: "POST" });
   if (!res.ok) return;
-  toast("🎉 친구 초대 완료! +100P 적립 & 한정 코스튬이 해금됐어요");
+  toast("🎉 친구 초대 완료! +100잎 적립 & 한정 코스튬이 해금됐어요");
   await refreshShop();
 }
 
