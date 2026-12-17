@@ -37,11 +37,8 @@ DEFAULT_BAZE_MODELS: tuple[str, ...] = (
     "gpt-6-sol",
     "gpt-6.1-sol",
 )
-DEFAULT_BAZE_LIGHT_MODELS: tuple[str, ...] = (
-    "gemini-3.5-flash-lite",
-    "gemini-3.5-flash",
-    "gpt-5.4-mini",
-)
+# Tier 1 라우팅 구조는 분리 유지하되 기본값은 동일 6종 체인 연결 (경량 분리 시 BAZE_LIGHT_MODELS 로 교체)
+DEFAULT_BAZE_LIGHT_MODELS: tuple[str, ...] = DEFAULT_BAZE_MODELS
 
 
 def is_light_turn(ctx: TurnContext) -> bool:
@@ -66,6 +63,11 @@ def _omit_temperature(model: str) -> bool:
     """BAZE 게이트웨이 문서 기준: Gemini 4.x 및 GPT-5/6 계열은 비기본 temperature 전달 시 400 가능."""
     m = model.lower()
     return m.startswith(("gemini-4", "gpt-5", "gpt-6", "o1", "o3", "o4"))
+
+
+def _is_reasoning_model(model: str) -> bool:
+    """추론 기본 활성화 계열(Gemini 4 / GPT-6 / o-시리즈)은 low 지정 + 충분한 max_tokens 가 더 빠르고 안전하다."""
+    return model.lower().startswith(("gemini-4", "gpt-6", "o1", "o3", "o4"))
 
 
 class BazeGenerator:
@@ -93,7 +95,9 @@ class BazeGenerator:
         self.api_key = api_key
         self.models = cleaned
         # light_models 를 명시하면 Tier 1 체인(실패 시 Tier 2 자동 폴백), 미지정이면 Tier 2 단독
+        self._light_len = len(light_cleaned)
         self.light_models = _dedupe_chain(light_cleaned, cleaned) if light_cleaned else cleaned
+        self._classify_len = len(cls_cleaned) if cls_cleaned else self._light_len
         self.classify_models = (
             _dedupe_chain(cls_cleaned, cleaned) if cls_cleaned
             else self.light_models
@@ -210,21 +214,22 @@ class BazeGenerator:
         models: Sequence[str],
         tier: str = "tier2",
         use_reasoning: bool = True,
+        primary_len: int | None = None,
     ) -> dict[str, Any]:
         errors: list[str] = []
         last_status: int | None = None
         for idx, model in enumerate(models):
             try:
-                # Tier 1 경량 체인에서 Tier 2 추론 모델로 폴백된 경우엔 reasoning 과 출력 한도를 다시 확보한다
-                is_tier2_model = tier == "tier1" and model in self.models
-                model_reasoning = use_reasoning or is_tier2_model
-                model_max_tokens = max(max_tokens, 4096) if is_tier2_model else max_tokens
+                fell_back = tier == "tier1" and primary_len is not None and idx >= primary_len
+                is_reasoning = _is_reasoning_model(model)
+                model_reasoning = use_reasoning or is_reasoning or fell_back
+                model_max_tokens = max(max_tokens, 4096) if (is_reasoning or fell_back) else max_tokens
                 out = await self._try_model(
                     model, messages, schema_name, schema, temperature, model_max_tokens,
                     use_reasoning=model_reasoning,
                 )
                 self.last_model = model
-                self.last_tier = "tier2" if is_tier2_model else tier
+                self.last_tier = "tier2" if fell_back else tier
                 if idx > 0:
                     log.warning("baze 페일오버 성공 (%s): %s → %s", self.last_tier, models[0], model)
                 return out
@@ -252,6 +257,7 @@ class BazeGenerator:
             models=self.light_models if light else self.models,
             tier="tier1" if light else "tier2",
             use_reasoning=not light,
+            primary_len=self._light_len if light else len(self.models),
         )
         tc = raw.get("tool_call")
         if not tc or tc.get("name") in (None, "none"):
@@ -275,6 +281,7 @@ class BazeGenerator:
             models=self.light_models,
             tier="tier1",
             use_reasoning=False,
+            primary_len=self._light_len,
         )
         return BridgeLine.model_validate(raw)
 
@@ -290,5 +297,6 @@ class BazeGenerator:
             models=self.classify_models,
             tier="tier1",
             use_reasoning=False,
+            primary_len=self._classify_len,
         )
         return Domain(raw["domain"]), max(0.0, min(1.0, float(raw["confidence"])))

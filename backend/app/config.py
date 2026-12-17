@@ -23,12 +23,9 @@ DEFAULT_BAZE_MODELS: tuple[str, ...] = (
     "gpt-6-sol",
     "gpt-6.1-sol",
 )
-# Tier 1 경량 모델 체인: 분류·순수 일상 수다·짧은 전환 대사용 (전부 실패 시 Tier 2 로 자동 폴백)
-DEFAULT_BAZE_LIGHT_MODELS: tuple[str, ...] = (
-    "gemini-3.5-flash-lite",
-    "gemini-3.5-flash",
-    "gpt-5.4-mini",
-)
+# Tier 1 라우팅 체인(분류·순수 일상 수다·짧은 전환 대사): 개념상 Tier 2와 분리하되 기본값은 동일 6종 체인 연결
+# 경량 모델 분리 운영 시 BAZE_LIGHT_MODELS 만 교체하면 즉시 전환 (예: gemini-3.5-flash-lite,gemini-3.5-flash,gpt-5.4-mini)
+DEFAULT_BAZE_LIGHT_MODELS: tuple[str, ...] = DEFAULT_BAZE_MODELS
 
 DEFAULT_SESSION_DB = str(Path(__file__).resolve().parents[1] / "data" / "sessions.db")
 
@@ -119,7 +116,7 @@ class Settings:
     def from_env(cls) -> "Settings":
         e = os.environ
         baze_models = _csv(e.get("BAZE_MODELS"), DEFAULT_BAZE_MODELS)
-        baze_light = _csv(e.get("BAZE_LIGHT_MODELS"), DEFAULT_BAZE_LIGHT_MODELS)
+        baze_light = _csv(e.get("BAZE_LIGHT_MODELS"), baze_models)
         return cls(
             llm_provider=e.get("LLM_PROVIDER", "auto"),  # type: ignore[arg-type]
             baze_api_key=e.get("BAZE_API_KEY", ""),
