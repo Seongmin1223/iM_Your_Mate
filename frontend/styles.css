@@ -169,11 +169,15 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .line-tabs { display: flex; gap: 22px; padding: 0 18px; border-bottom: 1px solid var(--line); }
 .tab { padding: 12px 0; font-size: 15px; color: var(--muted); border-bottom: 2.5px solid transparent; }
 .tab.active { color: var(--ink); font-weight: 800; border-bottom-color: var(--ink); }
-.quota-pill { margin-left: auto; align-self: center; font-size: 11.5px; font-weight: 700; color: var(--mint-deep); background: var(--mint-soft); border-radius: 99px; padding: 4px 9px; white-space: nowrap; }
-.quota-pill.low { background: #fff3d6; color: #9a5b00; }
-.quota-pill.empty { background: #fdecee; color: var(--warn); }
 .new-context { margin-left: auto; align-self: center; font-size: 12.5px; font-weight: 700; color: var(--sub); background: var(--pill); border-radius: 99px; padding: 6px 11px; }
-.quota-pill:not(.hidden) + .new-context { margin-left: 6px; }
+.token-meter { padding: 7px 14px 8px; background: #fff; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 5px; }
+.tm-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--sub); font-weight: 700; }
+.tm-delta { font-size: 11px; color: var(--mint-deep); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tm-track { height: 6px; border-radius: 99px; background: var(--pill); overflow: hidden; }
+.tm-track i { display: block; height: 100%; width: 0%; background: var(--mint); border-radius: 99px; transition: width .35s ease, background .2s ease; }
+.token-meter.warn .tm-track i { background: #e09100; }
+.token-meter.full .tm-track i { background: var(--warn); }
+.token-meter.grace .tm-delta { color: #9a5b00; }
 .new-context:disabled { opacity: .45; }
 .divider { align-self: stretch; display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; margin: 6px 0; }
 .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: #d5dbe0; }

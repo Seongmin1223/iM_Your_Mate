@@ -18,7 +18,7 @@ from typing import Any, Awaitable, Callable
 from ..characters.registry import Character, CharacterRegistry, fill_names, josa, split_narration
 from ..config import Settings
 from ..gateway.pii import mask_pii
-from ..gateway.quota import today_kst
+from ..gateway.quota import estimate_turn_tokens, quota_left, today_kst
 from ..gateway.router import has_damage, has_fraud_signal, is_closing, route, wants_daily
 from ..guardrail.filters import apply_guardrails
 from ..knowledge.retriever import format_knowledge_blocks, retrieve_knowledge
@@ -55,6 +55,9 @@ class TurnResult:
     notification: Notification | None = None
     memory_saved: list[MemoryNote] = field(default_factory=list)
     knowledge_refs: list[str] = field(default_factory=list)
+    token_cost: int = 0
+    token_label: str = ""
+    task_grace: bool = False
 
 
 @dataclass
@@ -185,12 +188,19 @@ class Orchestrator:
             turn.tool_call.prefill = build_prefill(
                 turn.tool_call.name, memory_notes=state.memory_notes, slots=n.slots,
             )
-        state.record_turn(today_kst())
+        today = today_kst()
+        before_left = quota_left(state, self.settings, today=today)
+        token_cost, token_label = estimate_turn_tokens(
+            domain=Domain.SMALLTALK, situation="chat", notification_action=req.notification_action,
+        )
+        state.record_turn(today, tokens=token_cost)
         return TurnResult(
             active=state.active_character, mode=state.mode, handoff=None, turn=turn, offer=None,
             return_to=state.return_stack[-1] if state.return_stack else None,
             route=RouteDecision(domain=Domain.SMALLTALK, confidence=1.0, source="forced"),
             notes=[], engine="trigger-template", notification=n,
+            token_cost=token_cost, token_label=token_label,
+            task_grace=(before_left == 0),
         )
 
     @staticmethod
@@ -396,11 +406,26 @@ class Orchestrator:
         if turn.checklist_add and turn.checklist_add not in state.checklist:
             state.checklist.append(turn.checklist_add)
         state.add_chemi(char.id, turn.chemi_delta)
-        state.record_turn(today_kst())
+        today = today_kst()
+        before_left = quota_left(state, self.settings, today=today)
+        token_cost, token_label = estimate_turn_tokens(
+            domain=ctx.route.domain,
+            situation=situation,
+            risk_tags=ctx.route.risk_tags,
+            has_tool=turn.tool_call is not None,
+            handoff_cta=turn.handoff_cta,
+            has_knowledge=bool(knowledge_refs),
+        )
+        state.record_turn(today, tokens=token_cost)
+        after_left = quota_left(state, self.settings, today=today)
+        task_grace = bool(
+            after_left == 0 and (before_left == 0 or state.mode == "specialist")
+        )
 
         return TurnResult(
             active=char.id, mode=state.mode, handoff=handoff, turn=turn, offer=offer,
             return_to=state.return_stack[-1] if state.return_stack else None,
             route=decision, notes=notes, engine=engine,
             memory_saved=memory_saved, knowledge_refs=knowledge_refs,
+            token_cost=token_cost, token_label=token_label, task_grace=task_grace,
         )

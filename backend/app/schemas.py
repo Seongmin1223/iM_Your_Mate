@@ -214,6 +214,10 @@ class ChatResponse(BaseModel):
     route: RouteDecision
     guardrail_notes: list[str] = Field(default_factory=list)
     quota_left: int | None = None
+    quota_limit: int | None = None
+    token_cost: int = 0
+    token_label: str = ""
+    task_grace: bool = False
     engine: str
     # 알림에서 이어진 대화라면 그 알림 (화면이 [바로 진행/나중에/그만 알려줘] 칩을 띄움)
     notification: Notification | None = None
@@ -252,3 +256,4 @@ class SessionView(BaseModel):
     memory_limit: int = 12
     chemi: dict[str, int]
     quota_left: int | None
+    quota_limit: int | None = None

@@ -17,7 +17,8 @@ const TOOL = {
 };
 
 const S = { chars: {}, order: [], session: null, daily: null, active: null, mode: "daily", busy: false, engine: "",
-            afterStart: null, notifs: [], subs: [], events: [], memory: [], memoryLimit: 12, prefillDone: null, quotaLeft: null };
+            afterStart: null, notifs: [], subs: [], events: [], memory: [], memoryLimit: 12, prefillDone: null,
+            quotaLeft: null, quotaLimit: null, lastTokenCost: 0, lastTokenLabel: "", taskGrace: false };
 const ACTION_LABEL = { proceed: "바로 진행", later: "나중에", stop: "그만 알려줘" };
 const MEMORY_CAT = {
   profile: "기본정보", housing: "주거·고정비", goal: "저축·목표",
@@ -214,7 +215,8 @@ async function restore() {
     if (!res.ok) { saved.clear(); return; }   // 만료·삭제된 세션 → 온보딩부터
     const v = await res.json();
     const msgs = await (await fetch(`/api/sessions/${prev.session}/messages`)).json();
-    Object.assign(S, { session: v.session_id, daily: v.daily_mate, active: v.active_character, mode: v.mode, quotaLeft: v.quota_left });
+    Object.assign(S, { session: v.session_id, daily: v.daily_mate, active: v.active_character, mode: v.mode,
+                       quotaLeft: v.quota_left, quotaLimit: v.quota_limit });
     renderQuota();
     msgs.forEach((m) => (m.role === "user" ? userBubble(m.text)
       : m.role === "divider" ? divider() : mateMessage(m.character, "", [m.text], null)));
@@ -367,6 +369,10 @@ function renderTurn(r) {
   saved.store();
   S.mode = r.mode;
   S.quotaLeft = r.quota_left;
+  S.quotaLimit = r.quota_limit;
+  S.lastTokenCost = r.token_cost || 0;
+  S.lastTokenLabel = r.token_label || "";
+  S.taskGrace = Boolean(r.task_grace);
   renderQuota();
   if (r.engine !== "trigger-template") S.engine = r.engine;
   if (r.handoff && !r.handoff.bridge && r.handoff.reason === "daily") system("일상 대화창으로 돌아왔어요");
@@ -580,16 +586,25 @@ function updateHeader() {
 }
 
 function renderQuota() {
-  const pill = $("#quota-pill");
-  if (!pill) return;
-  if (S.quotaLeft === null || S.quotaLeft === undefined) {
-    pill.classList.add("hidden");
+  const bar = $("#token-meter");
+  if (!bar) return;
+  if (S.quotaLeft === null || S.quotaLeft === undefined || !S.quotaLimit) {
+    bar.classList.add("hidden");
     return;
   }
-  pill.textContent = `오늘 ${S.quotaLeft}회`;
-  pill.classList.toggle("low", S.quotaLeft > 0 && S.quotaLeft <= 3);
-  pill.classList.toggle("empty", S.quotaLeft === 0);
-  pill.classList.remove("hidden");
+  const used = Math.max(0, S.quotaLimit - S.quotaLeft);
+  const pct = Math.min(100, Math.round((used / S.quotaLimit) * 100));
+  $("#tm-label").textContent = S.taskGrace
+    ? `과업 마무리 보장 중 · ${used} / ${S.quotaLimit} 토큰`
+    : `오늘 토큰 ${used} / ${S.quotaLimit} (남음 ${S.quotaLeft})`;
+  $("#tm-delta").textContent = S.lastTokenLabel
+    ? (S.lastTokenCost > 0 ? `+${S.lastTokenCost} · ${S.lastTokenLabel}` : S.lastTokenLabel)
+    : "하루 약 6개 과업";
+  $("#tm-fill").style.width = `${pct}%`;
+  bar.classList.toggle("warn", pct >= 75 && pct < 100);
+  bar.classList.toggle("full", pct >= 100);
+  bar.classList.toggle("grace", S.taskGrace);
+  bar.classList.remove("hidden");
 }
 
 function renderLounge(selector) {

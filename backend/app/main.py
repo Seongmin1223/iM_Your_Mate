@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .characters.registry import CharacterRegistry, load_registry
 from .config import Settings
-from .gateway.quota import can_chat, quota_left, today_kst
+from .gateway.quota import can_chat, quota_left, quota_limit, today_kst
 from .llm.base import TurnGenerator
 from .llm.demo import DemoGenerator
 from .memory.notes import remove_memory_note, upsert_memory_note
@@ -41,7 +41,7 @@ if not _app_log.handlers:
     _app_log.setLevel(logging.INFO)
 
 FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
-QUOTA_MESSAGE = "오늘 무료 대화 횟수를 모두 썼어요. 내일 자정(KST)에 다시 충전되거나, 친구에게 공유하면 추가 대화할 수 있어요."
+QUOTA_MESSAGE = "오늘 무료 토큰을 모두 사용했어요. 내일 자정(KST)에 다시 충전되거나, 친구에게 공유하면 추가 토큰을 받을 수 있어요."
 
 
 def build_generator(settings: Settings) -> TurnGenerator:
@@ -107,7 +107,9 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
                            active_character=state.active_character,  # type: ignore[arg-type]
                            return_stack=list(state.return_stack), checklist=state.checklist,
                            memory_notes=list(state.memory_notes), memory_limit=settings.memory_max_notes,
-                           chemi=state.chemi, quota_left=quota_left(state, settings))
+                           chemi=state.chemi,
+                           quota_left=quota_left(state, settings),
+                           quota_limit=quota_limit(state, settings))
 
     def to_response(state: SessionState, r: TurnResult) -> ChatResponse:
         return ChatResponse(
@@ -116,14 +118,20 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
             daily_mate=state.daily_mate,  # type: ignore[arg-type]
             handoff=r.handoff, turn=r.turn, offer=r.offer,
             return_to=r.return_to,  # type: ignore[arg-type]
-            route=r.route, guardrail_notes=r.notes, quota_left=quota_left(state, settings), engine=r.engine,
+            route=r.route, guardrail_notes=r.notes,
+            quota_left=quota_left(state, settings),
+            quota_limit=quota_limit(state, settings),
+            token_cost=r.token_cost,
+            token_label=r.token_label,
+            task_grace=r.task_grace,
+            engine=r.engine,
             notification=r.notification,
             memory_saved=r.memory_saved, knowledge_refs=r.knowledge_refs,
         )
 
     def open_session(req: ChatRequest) -> SessionState:
         state = store.get_or_create(req.session_id, req.daily_mate)
-        if not can_chat(state, settings):
+        if not can_chat(state, settings, req):
             raise HTTPException(status_code=429, detail=QUOTA_MESSAGE)
         return state
 

@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.characters.registry import load_registry
 from app.config import Settings
-from app.gateway.quota import can_chat, quota_left
+from app.gateway.quota import can_chat, estimate_turn_tokens, quota_left, quota_limit
 from app.knowledge.retriever import cards_by_id, format_knowledge_blocks, linked_cross_domain_hints, load_cards, retrieve_knowledge
 from app.llm import solar as solar_mod
 from app.llm.base import TurnContext
@@ -289,23 +289,63 @@ def test_knowledge_packs_are_split_and_cross_linked():
 
 def test_daily_quota_resets_next_day_and_keeps_share_bonus():
     from app.session import SessionState
-    s = Settings(quota_enabled=True, quota_base=2, quota_share_bonus=3)
+    s = Settings(quota_enabled=True, quota_daily_tokens=600, quota_share_tokens=200)
     st = SessionState(id="q1", daily_mate="dandi", active_character="dandi")
 
-    assert quota_left(st, s, today="2026-12-17") == 2
-    st.record_turn("2026-12-17")
-    st.record_turn("2026-12-17")
+    # 작업 무게별 차등 토큰 검증 (가벼운 수다 15 < 용어 25 < 생활금융 60 < 전문과업 100 ≈ 하루 6과업)
+    c_chat, _ = estimate_turn_tokens(domain=Domain.SMALLTALK, situation="chat")
+    c_term, _ = estimate_turn_tokens(domain=Domain.SMALLTALK, situation="chat", risk_tags=["term_explain"])
+    c_daily, _ = estimate_turn_tokens(domain=Domain.DAILY_MONEY, situation="chat", has_tool=True)
+    c_spec, _ = estimate_turn_tokens(domain=Domain.CREDIT, situation="chat", handoff_cta="oneshot", has_knowledge=True)
+    c_fraud, _ = estimate_turn_tokens(domain=Domain.SECURITY, situation="chat", risk_tags=["fraud_damage"])
+    assert (c_chat, c_term, c_daily, c_spec, c_fraud) == (15, 25, 60, 100, 0)
+
+    # 하루 600토큰 = 핵심 과업(100토큰) 6회 수행 후 소진
+    assert quota_left(st, s, today="2026-12-17") == 600 and quota_limit(st, s, today="2026-12-17") == 600
+    for _ in range(6):
+        st.record_turn("2026-12-17", tokens=100)
     assert quota_left(st, s, today="2026-12-17") == 0
     assert can_chat(st, s, today="2026-12-17") is False
 
-    # 당일 친구 공유 보상 적용
+    # 당일 친구 공유 보상으로 +200토큰(과업 약 2건) 충전
     st.record_share("2026-12-17")
-    assert quota_left(st, s, today="2026-12-17") == 3
+    assert quota_left(st, s, today="2026-12-17") == 200
     assert can_chat(st, s, today="2026-12-17") is True
 
-    # 다음 날(KST 자정 경과)이면 일일 무료 대화 한도 자동 초기화
-    assert quota_left(st, s, today="2026-12-18") == 2
-    assert st.daily_turns_used == 0 and st.turns_used == 2
+    # 다음 날(KST 자정 경과)이면 일일 무료 토큰 600 자동 초기화
+    assert quota_left(st, s, today="2026-12-18") == 600
+    assert st.daily_tokens_used == 0 and st.turns_used == 6
+
+
+def test_task_in_progress_never_cuts_off_at_zero_tokens():
+    app = create_app(Settings(**FAST, quota_enabled=True, quota_daily_tokens=80, quota_share_tokens=200),
+                     generator=DemoGenerator(), serve_frontend=False)
+    c = TestClient(app)
+
+    # 1) 일상 메이트에서 전세 상담 제안 → 수락으로 전문 모드 진입 (여기서 80토큰 초과해 0 남음)
+    r1 = c.post("/api/chat", json={"daily_mate": "woody", "message": "자취방 만기인데 이사 갈까?"}).json()
+    sid = r1["session_id"]
+    assert r1["offer"]["to_character"] == "ttokdi" and r1["token_cost"] == 25
+
+    r2 = c.post("/api/chat", json={"session_id": sid, "daily_mate": "woody", "accept_offer": True}).json()
+    assert r2["mode"] == "specialist" and r2["quota_left"] == 0
+
+    # 2) 토큰이 0이어도 전문 과업 진행 중에는 끊기지 않고 끝까지 이어진다 (task_grace=True)
+    r3 = c.post("/api/chat", json={"session_id": sid, "daily_mate": "woody", "message": "안 쓰는 마통 있는데 DSR 줄어?"})
+    assert r3.status_code == 200
+    b3 = r3.json()
+    assert b3["mode"] == "specialist" and b3["task_grace"] is True
+
+    # 3) 과업을 마치고 일상으로 돌아간 뒤 새 잡담을 시작할 때만 429 제한
+    r4 = c.post("/api/chat", json={"session_id": sid, "daily_mate": "woody", "target_character": "woody"})
+    assert r4.status_code == 200 and r4.json()["mode"] == "daily"
+
+    r5 = c.post("/api/chat", json={"session_id": sid, "daily_mate": "woody", "message": "오늘 날씨 좋다"})
+    assert r5.status_code == 429
+
+    # 4) 예외: 토큰이 0이어도 사기 피해 긴급 대응은 안전 최우선이라 절대 막지 않는다 (0토큰 무료 보호)
+    r6 = c.post("/api/chat", json={"session_id": sid, "daily_mate": "woody", "message": "택배 문자 링크 눌렀어"})
+    assert r6.status_code == 200 and r6.json()["active_character"] == "kkeokjeong" and r6.json()["token_cost"] == 0
 
 
 def test_prompt_injects_knowledge_and_memory_notes():

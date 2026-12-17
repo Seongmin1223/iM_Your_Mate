@@ -172,14 +172,15 @@ def test_request_needs_content(client):
 
 
 def test_quota_blocks_then_share_unlocks():
-    app = create_app(Settings(**FAST, quota_enabled=True, quota_base=1, quota_share_bonus=2),
+    app = create_app(Settings(**FAST, quota_enabled=True, quota_daily_tokens=15, quota_share_tokens=30),
                      generator=DemoGenerator(), serve_frontend=False)
     c = TestClient(app)
     chat = Chat(c)
-    chat("안녕")
+    first = chat("안녕")
+    assert first["token_cost"] == 15 and first["quota_left"] == 0 and first["quota_limit"] == 15
     assert c.post("/api/chat", json={"message": "또 안녕", "session_id": chat.sid}).status_code == 429
-    assert c.post(f"/api/sessions/{chat.sid}/share").json()["quota_left"] == 2
-    assert chat("또 안녕")["quota_left"] == 1
+    assert c.post(f"/api/sessions/{chat.sid}/share").json()["quota_left"] == 30
+    assert chat("또 안녕")["quota_left"] == 15
 
 
 # ---------- 입력 중(...) 스트림 ----------

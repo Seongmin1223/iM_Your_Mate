@@ -192,9 +192,15 @@
         <nav class="line-tabs">
           <button class="tab active" data-view="chat">대화창</button>
           <button class="tab" data-view="lounge">전문 영역 모아보기</button>
-          <span id="quota-pill" class="quota-pill hidden"></span>
           <button class="new-context" id="new-context">↻ 새 대화</button>
         </nav>
+        <div id="token-meter" class="token-meter hidden">
+          <div class="tm-top">
+            <span id="tm-label">오늘 사용 토큰 0 / 600</span>
+            <span id="tm-delta" class="tm-delta"></span>
+          </div>
+          <div class="tm-track"><i id="tm-fill"></i></div>
+        </div>
         <button id="back-daily" class="specialist-bar hidden"></button>
 
         <div id="view-chat" class="view">
