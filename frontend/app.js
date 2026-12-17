@@ -3,11 +3,21 @@
 // 대화는 /api/chat/stream (SSE) 으로 받아 typing → bridge → typing → turn 순서로 그린다.
 
 const $ = (sel) => document.querySelector(sel);
-const AVATAR = (id) => `/assets/avatars/${id}.jpg`;
-const STICKER = (id) => `/assets/stickers/${id}.jpg`;
+const AVATAR = (id) => `/assets/avatars/${id}.jpg?v=2`;
+const STICKER = (id) => `/assets/stickers/${id}.jpg?v=2`;
 const CTA = {
   oneshot: { tag: "공식 이관", text: "실제 한도·금리는 은행 공식 심사 엔진에서 확인해요.", btn: "원샷 한도조회 열기" },
-  legal_aid: { tag: "공공 안내", text: "계약 효력 판단은 법률 전문가 영역이에요.", btn: "대한법률구조공단 132 안내" },
+  legal_aid: {
+    tag: "공공기관 공식 검증 · 면책 안내",
+    text: "AI 체크리스트는 참고용이며 법률 판단·안전 보증을 대신하지 않아요. 계약 전 아래 공공기관 공식 서비스에서 직접 확인하세요.",
+    btn: "대한법률구조공단 132 안내",
+    links: [
+      { label: "HUG 안심전세앱", desc: "시세 · 악성임대인 · 보증 조회" },
+      { label: "대법원 인터넷등기소", desc: "등기부등본 직접 열람" },
+      { label: "대한법률구조공단 132", desc: "임대차 · 계약 법률 상담" },
+      { label: "고용노동부 1350", desc: "표준근로계약서 · 근로상담" },
+    ],
+  },
   report_112: { tag: "긴급", text: "피해가 의심되면 지금 바로 신고·지급정지부터!", btn: "112 · 1332 연결", urgent: true },
 };
 const TOOL = {
@@ -29,12 +39,12 @@ const MEMORY_CAT = {
 
 // 캐릭터 이미지 다양화: 상황별로 다른 스티커(전신 일러스트)를 쓴다
 const PIC = {
-  rep:    { dandi: "dandi_proud", ttokdi: "ttokdi_cheer", woody: "woody_wizard", kkeokjeong: "kkeokjeong_laugh" },  // 대표 이미지
-  enter:  { dandi: "dandi_proud", ttokdi: "ttokdi_scan", woody: "woody_comfort", kkeokjeong: "kkeokjeong_shield" }, // 대화에 들어올 때
+  rep:    { dandi: "dandi_proud", ttokdi: "ttokdi_happy", woody: "woody_wizard", kkeokjeong: "kkeokjeong_laugh" },  // 대표 이미지
+  enter:  { dandi: "dandi_happy", ttokdi: "ttokdi_happy", woody: "woody_comfort", kkeokjeong: "kkeokjeong_shield" }, // 대화에 들어올 때
   good:   { dandi: "dandi_alert", ttokdi: "ttokdi_cheer", woody: "woody_bell", kkeokjeong: "kkeokjeong_laugh" },    // 좋은 소식 알림
   risk:   { dandi: "dandi_panic", ttokdi: "ttokdi_sweat", woody: "woody_awake", kkeokjeong: "kkeokjeong_shock" },  // 위험 알림
-  done:   { dandi: "dandi_proud", ttokdi: "ttokdi_cheer", woody: "woody_wizard", kkeokjeong: "kkeokjeong_shield" }, // 1탭 실행 완료
-  offer:  { dandi: "dandi_alert", ttokdi: "ttokdi_scan", woody: "woody_bell", kkeokjeong: "kkeokjeong_suspect" },  // 알림 부탁 제안
+  done:   { dandi: "dandi_proud", ttokdi: "ttokdi_cheer", woody: "woody_cheer", kkeokjeong: "kkeokjeong_shield" }, // 1탭 실행 완료
+  offer:  { dandi: "dandi_alert", ttokdi: "ttokdi_think", woody: "woody_bell", kkeokjeong: "kkeokjeong_check" },   // 알림 부탁 제안
 };
 const pic = (kind, id) => STICKER(PIC[kind][id]);
 
@@ -534,6 +544,18 @@ function ctaCard(name) {
   const card = el("div", `card${c.urgent ? " urgent" : ""}`);
   card.appendChild(el("div", "tag", c.tag));
   card.appendChild(el("div", "", c.text));
+  if (c.links?.length) {
+    const grid = el("div", "cta-links");
+    c.links.forEach((lk) => {
+      const item = el("button", "cta-link");
+      item.type = "button";
+      item.append(el("strong", "", lk.label), el("span", "", lk.desc));
+      item.onclick = () => system(`🔗 [${lk.label}] ${lk.desc} — 시연용 화면이에요. 실제 앱에서는 공식 공공기관 검증 페이지·상담으로 연결돼요.`);
+      grid.appendChild(item);
+    });
+    card.appendChild(grid);
+    return card;
+  }
   const btn = el("button", `btn primary${c.urgent ? " urgent" : ""}`, c.btn);
   btn.onclick = async () => {
     if (name === "oneshot" && S.session) {

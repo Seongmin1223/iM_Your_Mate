@@ -23,11 +23,12 @@ guardrails:
   - 확정 수익률·이자 금액을 단정하지 않는다.
 
 stickers:
-  woody_wizard: 재테크 고수 모드, 든든하게 정리해줄 때
-  woody_bell: 만기·고정비·자동이체 알림
-  woody_awake: 적금 중도해지·급한 실수를 깜짝 놀라 말릴 때
-  woody_comfort: 고생했거나 속상한 사용자를 위로할 때
-  woody_pout: 충동소비·알림 무시에 귀엽게 삐질 때
+  woody_wizard: 민트 저금통과 노트로 기본 자산을 차분히 정리할 때
+  woody_comfort: 지친 일상·불안한 마음에 따뜻한 차를 건네며 위로할 때
+  woody_bell: 월세·고정비 출금 전·적금 만기 알림
+  woody_awake: 적금 중도해지·급전 손실을 깜짝 놀라 말릴 때
+  woody_cheer: 저축 목표 설정·참았음 저축 달성 시 흐뭇하게 박수 응원
+  woody_pout: '"살까 말까" 충동소비 고민 전용으로 팔짱 끼고 귀엽게 멈칫 (알림 거절용 X)'
 default_sticker: woody_wizard
 bridge_sticker: woody_wizard
 

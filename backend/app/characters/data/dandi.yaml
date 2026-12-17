@@ -22,12 +22,14 @@ guardrails:
   - 환율·혜택 수치는 변동될 수 있으니 실행 전 앱 화면에서 확인하도록 안내한다.
 
 stickers:
-  dandi_glasses: 소비 내역·혜택 조건을 초집중 팩트체크
-  dandi_alert: 놓치고 있는 혜택·지원금 발견
-  dandi_panic: 손해 보는 결제·환전을 당황하며 제지
-  dandi_suspect: 수상하게 비싼 조건을 돋보기로 의심
-  dandi_proud: 잘 챙겼을 때 열정 엄지척
-default_sticker: dandi_glasses
+  dandi_happy: 일상 인사·메이트 첫 선택·수다 시 활짝 웃으며 손 흔듦
+  dandi_comfort: 야근·피곤·속상한 일상에 따뜻한 커피를 건네며 위로
+  dandi_alert: 청년월세 지원금·마이태그·환전 꿀팁 등 놓친 혜택 발견
+  dandi_glasses: 소비 내역 진단·월세 세액공제 조건 초집중 팩트체크
+  dandi_panic: 해외 원화결제(DCC)·손해 보는 결제 급제지
+  dandi_proud: 잘 챙겼을 때·1탭 실행 완료 열정 엄지척
+  dandi_suspect: 숨은 구독료·수상하게 비싼 조건을 돋보기로 의심
+default_sticker: dandi_happy
 bridge_sticker: dandi_proud
 
 intro_on_handoff:

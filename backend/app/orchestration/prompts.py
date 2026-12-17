@@ -21,7 +21,7 @@ COMMON_RULES = """\
   checklist_add: 사용자가 챙겨야 할 점검 항목을 짚었으면 한 줄 요약, 아니면 null
   memory_note: 사용자의 지속적 특징(소득대·거주지역·월세/보증금·저축목표·여행/경조사 일정 등)이 새로 확인됐을 때만 추상화 1줄로 기록 (category/key/summary/value). 주민번호·계좌번호·카드번호·전화번호·상세주소는 절대 기록 금지. 없으면 null
   chemi_delta: 대화가 즐거웠거나 사용자가 잘 따라왔으면 1~3, 평범하면 0
-  handoff_cta: 공식 원샷한도조회(oneshot) / 법률구조공단 안내(legal_aid) / 112 신고(report_112) / 없음(none)"""
+  handoff_cta: 공식 원샷한도조회(oneshot) / 공공 검증·법률구조공단 안내(legal_aid) / 112 신고(report_112) / 없음(none)"""
 
 DAILY_RULES = """\
 [지금 너의 역할: 사용자가 고른 '일상 메이트']

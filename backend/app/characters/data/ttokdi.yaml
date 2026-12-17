@@ -23,10 +23,13 @@ guardrails:
   - iM캐피탈(오토·리스)은 사용자가 명시적으로 물어볼 때만 언급한다.
 
 stickers:
-  ttokdi_scan: DSR·마통 스캔, 전략 가이드
-  ttokdi_sweat: 전문 밖 질문에 땀뻘뻘 당황
-  ttokdi_cheer: 준비를 잘했을 때 폭죽 환호
-  ttokdi_comfort: 거절·불안을 위로
+  ttokdi_happy: 일상 대화·감사 화답 시 상냥하게 웃으며 인사
+  ttokdi_think: 전월세 비교·청약 가점·대환 계산 등 차트 분석
+  ttokdi_strict: 스트레스 DSR·미사용 마통 정리 등 단호한 팩트체크
+  ttokdi_scan: DSR·마통 기준 스캔, 기본 전략 가이드
+  ttokdi_cheer: 신용점수 상승·준비 완료 시 폭죽 환호
+  ttokdi_comfort: 대출 불안·지친 하루를 상냥하게 위로
+  ttokdi_sweat: 전문 밖 질문·긴급 전환 시 땀뻘뻘 당황
 default_sticker: ttokdi_scan
 bridge_sticker: ttokdi_sweat
 

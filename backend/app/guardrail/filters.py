@@ -31,6 +31,47 @@ RULES: list[Rule] = [
          "문제 소지가 있는지 전문가 확인이 필요한 부분이야",
          "계약 효력 단정 표현을 완화함",
          context=re.compile(r"(계약|특약|조항|약관)")),
+    # 변호사법: 개별 맞춤 특약 문구 직접 작성(대서) 유도 완화
+    Rule("legal_drafting",
+         re.compile(
+             r"(아래|다음|이대로|이렇게)\s*(특약|문구|조항)(을|를)?\s*(그대로\s*)?"
+             r"(적어|써|넣어|기재|복사)(서|두|라|게|봐|보게|주|하)[가-힣]*|"
+             r"맞춤\s*특약(을|를)?\s*(작성|만들|써)\s*(줄게|주겠|해\s*줄게|드리)[가-힣]*"
+         ),
+         "표준 체크리스트 항목을 참고하고 실제 특약 문구는 국토부 표준계약서·대한법률구조공단(132)에서 확인하게",
+         "개별 특약 작성 대행 표현을 표준·공공기관 안내로 완화함",
+         context=re.compile(r"(계약|특약|조항|약관)")),
+    # 금지 유도(안심·서명·송금·클릭 강행 유도): 미탐으로 인한 금전 피해·책임 소재 차단
+    # ('사인해도 되는지/될지' 같은 의문·설명 문장은 제외하고 단정·권유 종결만 교체)
+    Rule("false_reassurance",
+         re.compile(
+             r"(안심하고|걱정\s*말고|마음\s*놓고|그대로)\s*"
+             r"(계약|사인|서명|도장|날인|송금|이체|입금|링크\s*클릭|클릭|눌러|누르)(을|를)?\s*"
+             r"(?:(?:찍어도|해도|하셔도|도)\s*(?:돼요|돼|되네|됩니다|되요|괜찮아요|괜찮아|괜찮네|괜찮습니다)(?!\s*(?:지|는지|냐|을까))|"
+             r"(?:하게|하라|하세요|해)(?![가-힣]))"
+         ),
+         "표준 체크리스트 참고 항목일 뿐 안전을 단정할 수 없으니 공식 공공기관 서비스로 직접 확인하게",
+         "서명·송금·클릭 안심 유도 표현을 공공기관 직접 검증 안내로 교체함"),
+    Rule("false_reassurance",
+         re.compile(
+             r"(그냥|바로)\s*"
+             r"(계약|사인|서명|도장|날인|송금|이체|입금|링크\s*클릭|클릭|눌러|누르)(을|를)?\s*"
+             r"(?:(?:찍어도|해도|하셔도|도)\s*(?:돼요|돼|되네|됩니다|되요|괜찮아요|괜찮아|괜찮네|괜찮습니다)(?!\s*(?:지|는지|냐|을까))|"
+             r"(?:하게|하라|하세요|해)(?![가-힣]))"
+         ),
+         "표준 체크리스트 참고 항목일 뿐 안전을 단정할 수 없으니 공식 공공기관 서비스로 직접 확인하게",
+         "서명·송금·클릭 안심 유도 표현을 공공기관 직접 검증 안내로 교체함",
+         context=re.compile(r"(계약|특약|조항|약관|임대차|근로|등기부|문자|링크|사이트|URL|사기|피싱|스미싱|가계약|보증금)")),
+    Rule("false_reassurance",
+         re.compile(
+             r"(별\s*)?(문제|하자|이상|위험)(가|는|도)?\s*(전혀\s*)?"
+             r"(없어\s*보여|없어\s*보이네|없을\s*거|없어|없네|없다|없습니다|없음)|"
+             r"(이\s*(계약|특약|조항|문자|링크|사이트)(서|는|은|도)?\s*(전혀\s*)?|보기에\s*|전반적으로\s*)?"
+             r"괜찮(아\s*보여|아\s*보이네|은\s*편|을\s*거야|을\s*걸세|은\s*것\s*같)"
+         ),
+         "안전하다고 단정할 수 없으니 공식 공공기관 서비스로 직접 확인해 보게",
+         "계약·링크 무해 단정(안심 유도) 표현을 완화함",
+         context=re.compile(r"(계약|특약|조항|약관|임대차|근로|등기부|문자|링크|사이트|문서|가계약|보증금)")),
     # 안전 보장 단정
     Rule("safety_absolute",
          re.compile(r"(100\s*%|백\s*퍼센트|절대|무조건|완전히)\s*안전(해|합니다|하다|하네|해요)?|안전(을|이)?\s*보장(해|합니다|할게|돼)"),
@@ -54,6 +95,9 @@ RULES: list[Rule] = [
 ]
 
 FRAUD_NOTICE = "이미 돈을 보냈거나 앱을 깔았다면 지금 바로 112나 1332, 거래 은행 지급정지 창구에 연락하게!"
+
+
+_CONTRACT_TOPIC_RE = re.compile(r"(계약서|임대차|전세계약|월세계약|근로계약|등기부|특약|보증보험)")
 
 
 @dataclass
@@ -113,7 +157,13 @@ def apply_guardrails(turn: MateTurn, *, character: Character, route: RouteDecisi
             turn.handoff_cta = "oneshot"
             if "credit_verdict" in hits or "credit_amount" in hits:
                 notes.append("대출 판정 표현이 있어 공식 원샷한도조회 버튼을 붙임")
-    if "legal_verdict" in hits and turn.handoff_cta == "none":
+    if ("legal_verdict" in hits or "legal_drafting" in hits or "false_reassurance" in hits) and turn.handoff_cta == "none":
+        turn.handoff_cta = "legal_aid"
+    # D(보안·계약) 초기 프로토타입 범위: 계약서 체크리스트 상담 시 공공기관 검증·상담 카드 자동 부착
+    owns_security = Domain.SECURITY in character.domains and route.domain == Domain.SECURITY
+    if (owns_security and not offering and "fraud_damage" not in route.risk_tags
+            and turn.handoff_cta == "none"
+            and _CONTRACT_TOPIC_RE.search(" ".join(turn.reply_bubbles))):
         turn.handoff_cta = "legal_aid"
 
     # 사기 피해 정황: 신고 안내를 최우선으로

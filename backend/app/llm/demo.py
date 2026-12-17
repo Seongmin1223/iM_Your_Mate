@@ -28,14 +28,14 @@ def _t(narr: str, sticker: str, bubble: str, replies: list[str], **kw) -> MateTu
 SPECIALIST: dict[str, list[Canned]] = {
     "ttokdi": [
         Canned(("전세대출", "전세자금", "무방문", "버팀목", "이사"), _t(
-            "비교표를 착착 띄우며", "ttokdi_scan",
+            "비교표를 착착 띄우며", "ttokdi_think",
             "전세대출은 두 갈래로 비교해 봐야 해. 요건이 맞으면 최저금리인 청년 버팀목 기금(기금e든든 신청 + 지점 방문)을 먼저 확인하고, "
             "비대면으로 빠르게 끝내고 싶다면 iM 무방문전세대출(HF·SGI)을 비교해 봐! 아래 사전 입력 초안에서 원하는 경로를 직접 고를 수 있어.",
             ["버팀목 자격 조건 알려줘", "계약서 특약도 같이 봐줄래?", "원샷한도조회 먼저 해볼래"],
             tool_call=ToolCall(name="jeonse_loan_apply", summary="iM 무방문전세대출 사전 입력 초안 (상품 경로 선택·수정 가능)"),
             checklist_add="청년 버팀목(기금) vs iM 무방문전세대출 금리·절차 비교", chemi_delta=1)),
         Canned(("마통", "마이너스", "dsr", "할부"), _t(
-            "손가락을 딱 튕기며 핵심을 짚는다", "ttokdi_scan",
+            "검지를 척 세우며 단호하게 핵심을 짚는다", "ttokdi_strict",
             "맞아! 안 쓰고 0원으로 비워 둔 마이너스통장도 '약정 한도 전체'가 부채로 잡혀서 한도가 확 줄어 보일 수 있어. "
             "심사 전에 안 쓰는 마통 정리부터 체크하자. 진짜 한도와 금리는 공식 원샷한도조회에서 확인해야 해!",
             ["마통 정리는 어떻게 해?", "할부도 DSR에 들어가?", "원샷한도조회 해볼래"],
@@ -47,7 +47,7 @@ SPECIALIST: dict[str, list[Canned]] = {
             ["납부내역 제출은 어디서 해?", "금리인하요구권이 뭐야?", "대환하면 이득이야?"],
             checklist_add="통신비·건보료 납부내역 신용평가사 제출")),
         Canned(("청약",), _t(
-            "체크리스트를 착착 넘기며", "ttokdi_scan",
+            "턱을 괴고 태블릿 차트를 짚어 보며", "ttokdi_think",
             "청약은 ① 무주택 기간 ② 부양가족 ③ 통장 가입 기간으로 가점이 정해져. "
             "2030은 가점보다 특별공급·추첨제 물량을 노리는 게 현실적이야. 통장부터 일찍 만들어 두는 게 제일 중요해!",
             ["주택청약종합저축 만들래", "특별공급 자격 알려줘", "가점 계산해줘"])),
@@ -108,11 +108,12 @@ SPECIALIST: dict[str, list[Canned]] = {
             ["벌써 눌렀으면 어떡해?", "진짜 택배인지 어떻게 알아?", "스파링 한 판 해보자!"],
             checklist_add="출처 모를 문자 링크는 누르지 말고 공식 채널로 확인")),
         Canned(("근로계약", "연봉계약", "첫 출근"), _t(
-            "팔짱을 끼고 계약서를 훑는다", "kkeokjeong_suspect",
-            "첫 출근 축하하네! 고용부 표준근로계약서 기준으로 ① 임금·지급일 ② 근로시간·휴게 ③ 수습 기간 감액 조건, "
-            "이 세 가지가 적혀 있는지부터 보게. 빠졌으면 회사에 '이 부분 적어주실 수 있나요?' 하고 물어보면 되네.",
-            ["수습 때 월급 깎아도 돼?", "포괄임금제가 뭐야?", "급여통장도 정해야 해?"],
-            checklist_add="근로계약서 임금·근로시간·수습 조건 기재 확인")),
+            "돋보기로 표준 체크리스트를 꼼꼼히 짚으며", "kkeokjeong_check",
+            "첫 출근 축하하네! 고용부 표준근로계약서 체크리스트 기준으로 ① 임금·지급일 ② 근로시간·휴게 ③ 수습 기간 감액 조건이 적혀 있는지부터 확인하게. "
+            "법률 판단 대신 참고 체크리스트이니, 애매한 조항은 아래 공공기관 상담(고용부 1350·법률구조공단 132)으로 꼭 확인하게!",
+            ["수습 감액 기준 체크리스트", "포괄임금제가 뭐야?", "급여통장도 정해야 해?"],
+            checklist_add="근로계약서 임금·근로시간·수습 조건 기재 확인",
+            handoff_cta="legal_aid")),
         Canned(("보안", "지연이체", "이체한도", "해킹", "해외결제"), _t(
             "방패에 자물쇠를 철컥 건다", "kkeokjeong_shield",
             "좋은 생각일세! '안심 보안 프리셋'으로 ① 지연이체 ② 하루 이체한도 낮추기 ③ 해외결제 차단을 한 번에 걸 수 있네. "
@@ -135,12 +136,13 @@ SPECIALIST_DEFAULT: dict[str, MateTurn] = {
                 "목표부터 심어두자. 금액이랑 기한만 정하면 매달 얼마씩 모으면 되는지 같이 맞춰볼게.",
                 ["6개월에 300만 원 모을래", "전세자금 목표 세울래", "지금 얼마 모였어?"],
                 tool_call=ToolCall(name="set_goal", summary="저축 목표 설정 (금액·기한 입력 필요)")),
-    "kkeokjeong": _t("돋보기를 들이대며 눈을 가늘게 뜬다", "kkeokjeong_suspect",
-                     "계약서는 공공 표준계약서와 대조해서 보세! 우선 ① 계약자가 등기부상 집주인 본인인지 "
-                     "② 잔금일 당일 근저당 말소 특약이 있는지 ③ 보증보험 가입 불가 시 계약금 반환 특약이 있는지, 세 가지부터 확인하게. "
-                     "(법적 효력 판단이 아니라 표준계약서 기준 확인 항목일세)",
-                     ["근저당 말소 특약 문구 알려줘", "등기부 보는 법 알려줘", "계약서 사진 올릴게"],
-                     checklist_add="계약자=등기부 소유자, 근저당 말소·보증보험 특약 확인"),
+    "kkeokjeong": _t("돋보기로 공공 표준 체크리스트를 펼치며", "kkeokjeong_check",
+                     "서명 전 공공 표준임대차 체크리스트부터 확인하세! ① 계약자가 등기부상 소유자 본인인지 "
+                     "② 잔금일 근저당 말소·변동 금지 항목 ③ 보증보험 가입 불가 시 반환 조건 유무를 점검하게. "
+                     "법률 판단이나 안전 보장이 아니니, 실제 검증은 아래 공공기관 공식 서비스에서 직접 확인하게!",
+                     ["공공기관 검증 어디서 해?", "등기부 확인 체크리스트", "가계약금 주의사항 알려줘"],
+                     checklist_add="계약자=등기부 소유자, 근저당·보증보험 조건 체크리스트 확인",
+                     handoff_cta="legal_aid"),
 }
 
 SPECIALIST_ACK: dict[str, str] = {
@@ -211,6 +213,12 @@ OFFER_EMPATHY: dict[Domain, str] = {
 }
 URGENT_STICKER = {"dandi": "dandi_panic", "ttokdi": "ttokdi_sweat", "woody": "woody_awake",
                   "kkeokjeong": "kkeokjeong_shock"}
+GREET_STICKER = {"dandi": "dandi_happy", "ttokdi": "ttokdi_happy", "woody": "woody_wizard",
+                 "kkeokjeong": "kkeokjeong_laugh"}
+COMFORT_STICKER = {"dandi": "dandi_comfort", "ttokdi": "ttokdi_comfort", "woody": "woody_comfort",
+                   "kkeokjeong": "kkeokjeong_comfort"}
+ACK_STICKER = {"dandi": "dandi_proud", "ttokdi": "ttokdi_happy", "woody": "woody_cheer",
+               "kkeokjeong": "kkeokjeong_laugh"}
 
 
 def _line(text: str) -> tuple[str, str]:
@@ -252,10 +260,12 @@ class DemoGenerator:
             return _t(narr, c.default_sticker, line, list(c.quick_tasks[:3]))
         if ctx.situation == "mate_greeting":
             narr, line = _line(ctx.intro_hint or c.daily_greeting)
-            return _t(narr, c.default_sticker, line, ["오늘 있었던 일 들어줄래?", "이번 달 돈 좀 정리해줘", "금융 용어 하나 물어볼래"])
+            return _t(narr, GREET_STICKER.get(c.id, c.default_sticker), line,
+                      ["오늘 있었던 일 들어줄래?", "이번 달 돈 좀 정리해줘", "금융 용어 하나 물어볼래"])
         if ctx.situation == "welcome_back":
             narr, line = _line(c.welcome_back)
-            return _t(narr, c.default_sticker, line, ["오늘 있었던 일 들어줄래?", "이번 달 돈 좀 정리해줘"])
+            return _t(narr, GREET_STICKER.get(c.id, c.default_sticker), line,
+                      ["오늘 있었던 일 들어줄래?", "이번 달 돈 좀 정리해줘"])
         if ctx.situation == "offer" and ctx.offer_to:
             narr, opener = _line(c.daily_opener)
             empathy = ("서명이나 클릭은 한 번 하면 되돌리기 어려워." if ctx.offer_urgent
@@ -275,7 +285,8 @@ class DemoGenerator:
             narr, opener = _line(c.daily_opener)
             for keys, body, tool, replies in DAILY_MONEY:
                 if any(k in text for k in keys):
-                    return MateTurn(action_narration=narr, sticker_id=c.default_sticker,
+                    sticker = "woody_pout" if (c.id == "woody" and "살까" in keys) else c.default_sticker
+                    return MateTurn(action_narration=narr, sticker_id=sticker,
                                     reply_bubbles=[opener, body], suggested_replies=replies, tool_call=tool)
 
         if "term_explain" in ctx.route.risk_tags:
@@ -295,14 +306,15 @@ class DemoGenerator:
             # 전문 모드에서 '고마워' 같은 잡담, 또는 다른 영역인데 제안을 안 하기로 한 경우
             if ctx.route.domain == Domain.SMALLTALK:
                 # 여기까지 오는 건 '고마워' 같은 마무리 인사뿐 (다른 잡담은 일상 메이트로 넘어감)
-                return _t("", c.default_sticker, SPECIALIST_ACK[c.id], ["다른 것도 물어볼래", "일상 대화로 돌아갈래"])
+                return _t("", ACK_STICKER.get(c.id, c.default_sticker), SPECIALIST_ACK[c.id],
+                          ["다른 것도 물어볼래", "일상 대화로 돌아갈래"])
             return SPECIALIST_DEFAULT[c.id]
 
         if any(k in text for k in TIRED):
             narr, line = _line(c.daily_touch)
-            return _t(narr, "woody_comfort" if c.id == "woody" else c.default_sticker, line,
+            return _t(narr, COMFORT_STICKER.get(c.id, c.default_sticker), line,
                       ["오늘 있었던 일 들어줄래?", "맛있는 거 추천해줘", "그냥 수다 떨자"])
-        return _t("", c.default_sticker, NEUTRAL[c.id],
+        return _t("", GREET_STICKER.get(c.id, c.default_sticker), NEUTRAL[c.id],
                   ["오늘 있었던 일 들어줄래?", "이번 달 돈 좀 정리해줘", "금융 용어 하나 물어볼래"])
 
     async def generate_bridge(self, frm: Character, to: Character, user_text: str) -> BridgeLine:
