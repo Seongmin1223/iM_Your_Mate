@@ -452,3 +452,20 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .shop-prog-txt { font-size: 11px; font-weight: 700; color: var(--mint-deep); }
 .shop-prog-track { height: 5px; border-radius: 99px; background: #e8eef0; overflow: hidden; }
 .shop-prog-track i { display: block; height: 100%; background: var(--mint); border-radius: 99px; transition: width .25s ease; }
+
+/* 발표·시연용 호감도 부스터 */
+.demo-pill { font-size: 10.5px; font-weight: 700; color: #5b6b70; background: #eef3f5; padding: 3px 8px; border-radius: 99px; }
+.chemi-up-btn {
+  padding: 3px 7px; border-radius: 8px; border: 1px solid #bfe7df; background: #f2fbf9;
+  color: var(--mint-deep); font-size: 11px; font-weight: 800; cursor: pointer; flex-shrink: 0;
+}
+.chemi-up-btn:hover { background: #dff6f1; }
+.demo-chemi-box { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.demo-chemi-title { font-size: 12px; font-weight: 800; color: var(--muted); margin-bottom: 6px; }
+.demo-chemi-bar { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.demo-chemi-btn {
+  padding: 5px 9px; border-radius: 8px; border: 1px solid #d5e5e2; background: #f7fbfa;
+  color: var(--ink); font-size: 11px; font-weight: 700; cursor: pointer;
+}
+.demo-chemi-btn:hover { border-color: var(--mint); color: var(--mint-deep); }
+.demo-chemi-btn.reset { color: var(--muted); background: #f6f7f8; border-color: #e3e6e8; }

@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from typing import Any, AsyncIterator
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -364,6 +364,49 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
             **shop_view(state),
             "message": ("🐾 원래 마스코트 모드가 켜졌어요! (단디새·똑디새·꿈나무 우디·SD 꺽정)"
                         if state.mascot_mode else "🧑 인간화 메이트 모드로 돌아왔어요."),
+        }
+
+    @app.post("/api/sessions/{session_id}/demo/chemi")
+    async def demo_boost_chemi(session_id: str, body: dict[str, Any] = Body(default_factory=dict)) -> dict:
+        """발표·시연 전용: 호감도(케미)를 빠르게 올려 표정·코스튬·기억노트 해금을 즉시 시연한다."""
+        state = must_get(session_id)
+        target = str(body.get("character", "all"))
+        targets = list(state.chemi.keys()) if target == "all" else [target]
+        if any(cid not in state.chemi for cid in targets):
+            raise HTTPException(status_code=400, detail="알 수 없는 캐릭터")
+
+        has_score = "score" in body and body["score"] is not None
+        delta = int(body.get("delta", 20))
+        newly_unlocked: list[str] = []
+        for cid in targets:
+            before = state.chemi.get(cid, 0)
+            before_lv, _, _ = chemi_stage_for(before)
+            after = max(0, min(100, int(body["score"]))) if has_score else max(0, min(100, before + max(0, delta)))
+            state.chemi[cid] = after
+            after_lv, _, _ = chemi_stage_for(after)
+            c = registry[cid]
+            if after_lv > before_lv:
+                if before_lv < 2 <= after_lv:
+                    newly_unlocked.append(f"{c.name} 😴졸림 표정")
+                if before_lv < 3 <= after_lv:
+                    newly_unlocked.append(f"{c.name} 🫠녹초 표정")
+                for it in SHOP_ITEMS:
+                    if it.kind == "costume" and it.character == cid and it.chemi_required > 0:
+                        if before < it.chemi_required <= after:
+                            newly_unlocked.append(f"'{it.name}' 무료 해금")
+        store.save(state)
+        if has_score and int(body["score"]) == 0:
+            msg = "🧪 시연용: 호감도를 Lv.1(0점)으로 초기화했어요."
+        elif newly_unlocked:
+            msg = f"🎉 해금 완료: {' · '.join(newly_unlocked[:4])}"
+        else:
+            label = "전체 메이트" if target == "all" else registry[target].name
+            msg = f"🧪 {label} 호감도를 올렸어요! (기억 노트 {effective_memory_limit(settings.memory_max_notes, state.chemi)}칸)"
+        return {
+            **shop_view(state),
+            "memory_limit": effective_memory_limit(settings.memory_max_notes, state.chemi),
+            "newly_unlocked": newly_unlocked,
+            "message": msg,
         }
 
     @app.post("/api/sessions/{session_id}/shop/{item_id}")

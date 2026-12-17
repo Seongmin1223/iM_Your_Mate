@@ -172,6 +172,12 @@ function bindAppShell() {
     send({ message: "안녕!" }, "안녕!");
   };
   $("#wh-mascot-btn").onclick = toggleMascotMode;
+  document.querySelectorAll("[data-chemi-all-delta]").forEach((b) => {
+    b.onclick = () => boostChemiDemo({ character: "all", delta: Number(b.dataset.chemiAllDelta) });
+  });
+  document.querySelectorAll("[data-chemi-all-score]").forEach((b) => {
+    b.onclick = () => boostChemiDemo({ character: "all", score: Number(b.dataset.chemiAllScore) });
+  });
   $("#push").onclick = () => { const id = $("#push").dataset.id; hidePush(); if (id) openNotification(id); };
   document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => $(`#${b.dataset.close}`).classList.add("hidden")));
   ["#notif-sheet", "#demo-sheet", "#prefill-sheet"].forEach((s) => ($(s).onclick = (e) => { if (e.target === $(s)) $(s).classList.add("hidden"); }));
@@ -264,8 +270,32 @@ async function renderChemi() {
     bar.appendChild(fill);
     row.appendChild(bar);
     row.appendChild(el("span", "muted", `${v}`));
+    const up = el("button", "chemi-up-btn", "+20");
+    up.type = "button";
+    up.title = "발표·시연용 호감도 +20";
+    up.onclick = () => boostChemiDemo({ character: id, delta: 20 });
+    row.appendChild(up);
     box.appendChild(row);
   });
+}
+
+async function boostChemiDemo(payload) {
+  if (!S.session) { toast("먼저 메이트와 대화를 시작해 보세요"); return; }
+  const res = await fetch(`/api/sessions/${S.session}/demo/chemi`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  });
+  if (!res.ok) { toast("호감도를 조절하지 못했어요"); return; }
+  const data = await res.json();
+  applyShopData(data);
+  if (data.memory_limit) S.memoryLimit = data.memory_limit;
+  if (S.active && data.expression_unlocks?.[S.active]) {
+    S.chemiStage = data.expression_unlocks[S.active].stage;
+    updateHeader();
+    if (!$("#welcome-hero")?.classList.contains("hidden")) showWelcomeHero(S.active);
+  }
+  await renderChemi();
+  refreshMemory();
+  if (data.message) toast(data.message);
 }
 
 function engineLabel() {

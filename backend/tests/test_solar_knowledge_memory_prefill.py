@@ -422,6 +422,30 @@ def test_chemi_unlocks_costumes_free_and_expressions_progressively():
     assert is_free_unlocked(ITEMS_BY_ID["costume_kkeokjeong_suit"], {"kkeokjeong": 50}, 0) is True
 
 
+def test_demo_chemi_boost_unlocks_costumes_expressions_and_memory_slots(client):
+    r1 = client.post("/api/chat", json={"daily_mate": "dandi", "message": "안녕"}).json()
+    sid = r1["session_id"]
+
+    # 1) 발표용 버튼: 단디 +20 → Lv.2 달성(졸림 표정 + 산타 단디 무료 해금)
+    b1 = client.post(f"/api/sessions/{sid}/demo/chemi", json={"character": "dandi", "delta": 20}).json()
+    assert b1["chemi"]["dandi"] >= 20
+    assert b1["expression_unlocks"]["dandi"]["unlocked_count"] == 9  # sleepy 해금, melt 아직 잠금
+    santa = next(i for i in b1["items"] if i["id"] == "costume_dandi_santa")
+    assert santa["owned"] is True and santa["chemi_unlocked"] is True
+
+    # 2) 발표용 버튼: 전체 Lv.3(50점) → 전체 코스튬 해금 + 기억 노트 16칸 확장
+    b2 = client.post(f"/api/sessions/{sid}/demo/chemi", json={"character": "all", "score": 50}).json()
+    assert b2["memory_limit"] == 16
+    assert b2["expression_unlocks"]["dandi"]["unlocked_count"] == 10  # melt 까지 전체 해금
+    assert all(i["owned"] is True for i in b2["items"] if i["kind"] == "costume")
+
+    # 3) Lv.4(80점) → 기억 노트 20칸 확장, 0점 초기화 → 다시 12칸
+    b3 = client.post(f"/api/sessions/{sid}/demo/chemi", json={"character": "all", "score": 80}).json()
+    assert b3["memory_limit"] == 20
+    b0 = client.post(f"/api/sessions/{sid}/demo/chemi", json={"character": "all", "score": 0}).json()
+    assert b0["memory_limit"] == 12 and b0["chemi"]["dandi"] == 0
+
+
 def test_chemi_stage_evolves_prompt_tone_and_expands_memory_slots():
     from app.characters.registry import chemi_stage_for, effective_memory_limit
     reg = load_registry()
