@@ -136,6 +136,8 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .chemi-list { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
 .chemi-row { display: flex; align-items: center; gap: 10px; font-size: 14px; }
 .chemi-row img { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; }
+.chemi-meta { display: flex; flex-direction: column; min-width: 78px; }
+.chemi-lv { font-size: 10.5px; color: var(--mint-deep); font-weight: 700; }
 .chemi-row .bar { flex: 1; height: 8px; border-radius: 99px; background: var(--pill); overflow: hidden; }
 .chemi-row .bar i { display: block; height: 100%; background: var(--mint); border-radius: 99px; }
 

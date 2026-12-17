@@ -387,6 +387,37 @@ def test_mate_shop_theme_costume_invite_and_im_perk(client):
     assert restored["quota_left"] == restored["quota_limit"]
 
 
+def test_chemi_stage_evolves_prompt_tone_and_expands_memory_slots():
+    from app.characters.registry import chemi_stage_for, effective_memory_limit
+    reg = load_registry()
+
+    assert chemi_stage_for(0)[2] == "Lv.1 첫 만남"
+    assert chemi_stage_for(25)[2] == "Lv.2 편한 사이"
+    assert chemi_stage_for(55)[2] == "Lv.3 찐친 메이트"
+    assert chemi_stage_for(85)[2] == "Lv.4 단골 파트너"
+
+    # 케미 Lv.3(50+) → 기억 노트 16칸, Lv.4(80+) → 20칸 확장
+    assert effective_memory_limit(12, {"dandi": 10}) == 12
+    assert effective_memory_limit(12, {"dandi": 50}) == 16
+    assert effective_memory_limit(12, {"dandi": 85}) == 20
+
+    # 캐릭터별 호감도 단계에 맞춘 성격·말투 프롬프트 주입 확인
+    for cid in ("dandi", "ttokdi", "woody", "kkeokjeong"):
+        c = reg[cid]
+        ctx_lv1 = TurnContext(
+            character=c, user_text="안녕", history=[], route=RouteDecision(domain=Domain.SMALLTALK, confidence=1.0),
+            names={x.id: x.name for x in reg.all()}, chemi_score=5,
+        )
+        ctx_lv3 = TurnContext(
+            character=c, user_text="안녕", history=[], route=RouteDecision(domain=Domain.SMALLTALK, confidence=1.0),
+            names={x.id: x.name for x in reg.all()}, chemi_score=65,
+        )
+        p1, p3 = build_system_prompt(ctx_lv1), build_system_prompt(ctx_lv3)
+        assert "Lv.1 첫 만남" in p1 and c.chemi_stages["lv1"] in p1
+        assert "Lv.3 찐친 메이트" in p3 and c.chemi_stages["lv3"] in p3
+        assert "연애 감정이나 과도한 의존" in p3
+
+
 def test_prompt_injects_knowledge_and_memory_notes():
     reg = load_registry()
     cards = retrieve_knowledge(Domain.CREDIT, "DSR 알려줘")

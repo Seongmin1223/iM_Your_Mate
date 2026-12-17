@@ -31,6 +31,7 @@ class TurnContext:
     checklist: list[str] = field(default_factory=list)
     memory_notes: list[MemoryNote] = field(default_factory=list)
     knowledge_blocks: list[str] = field(default_factory=list)
+    chemi_score: int = 0
 
     @property
     def in_own_area(self) -> bool:

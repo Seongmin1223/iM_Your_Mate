@@ -65,6 +65,13 @@ def _situation_block(ctx: TurnContext) -> str | None:
 def build_system_prompt(ctx: TurnContext) -> str:
     c = ctx.character
     parts = [f"[캐릭터] {c.name} ({c.title}, {c.tone})", c.persona]
+    stage_label, stage_guide = c.chemi_guide(ctx.chemi_score)
+    if stage_guide:
+        parts.append(
+            f"[현재 호감도·말투 단계: {stage_label} (케미 {ctx.chemi_score}/100)]\n"
+            f"- {stage_guide}\n"
+            "- 연애 감정이나 과도한 의존을 유도하지 않고, 든든한 선후배·금융 파트너 선을 지킨다."
+        )
     if ctx.mode == "daily":
         parts.append(DAILY_RULES)
     if ctx.mode == "specialist" or ctx.in_own_area or ctx.situation == "entry":

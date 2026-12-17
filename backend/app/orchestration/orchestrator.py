@@ -15,7 +15,9 @@ import random
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
-from ..characters.registry import Character, CharacterRegistry, fill_names, josa, split_narration
+from ..characters.registry import (
+    Character, CharacterRegistry, effective_memory_limit, fill_names, josa, split_narration,
+)
 from ..config import Settings
 from ..gateway.pii import mask_pii
 from ..gateway.quota import estimate_turn_tokens, quota_left, today_kst
@@ -330,6 +332,7 @@ class Orchestrator:
             offer_urgent=bool(offer and offer.urgent),
             checklist=state.checklist,
             memory_notes=list(state.memory_notes),
+            chemi_score=state.chemi.get(char.id, 0),
         )
         if situation in ("entry", "welcome_back", "mate_greeting"):
             # 입장 인사는 그 캐릭터 본인 영역 기준으로 쓴다
@@ -378,13 +381,14 @@ class Orchestrator:
             overlap = sum(1 for v in rule_vals if v and v.replace(" ", "") in turn.memory_note.summary.replace(" ", ""))
             if not (rule_drafts and overlap >= 2):
                 drafts.append(turn.memory_note)
+        mem_cap = effective_memory_limit(self.settings.memory_max_notes, state.chemi)
         for draft in drafts:
             saved_note = upsert_memory_note(
                 state.memory_notes,
                 draft,
                 source_character=char.id,  # type: ignore[arg-type]
                 turn=state.turns_used,
-                max_notes=self.settings.memory_max_notes,
+                max_notes=mem_cap,
             )
             if saved_note and all(x.id != saved_note.id for x in memory_saved):
                 memory_saved.append(saved_note)

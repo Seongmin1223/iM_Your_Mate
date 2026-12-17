@@ -17,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from .characters.registry import CharacterRegistry, load_registry
+from .characters.registry import CharacterRegistry, chemi_stage_for, effective_memory_limit, load_registry
 from .config import Settings
 from .gateway.quota import (
     PREFILL_CONFIRM_LABEL, PREFILL_CONFIRM_TOKENS, can_chat, quota_left, quota_limit, today_kst,
@@ -109,12 +109,14 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
                            daily_mate=state.daily_mate,  # type: ignore[arg-type]
                            active_character=state.active_character,  # type: ignore[arg-type]
                            return_stack=list(state.return_stack), checklist=state.checklist,
-                           memory_notes=list(state.memory_notes), memory_limit=settings.memory_max_notes,
+                           memory_notes=list(state.memory_notes),
+                           memory_limit=effective_memory_limit(settings.memory_max_notes, state.chemi),
                            chemi=state.chemi,
                            quota_left=quota_left(state, settings),
                            quota_limit=quota_limit(state, settings))
 
     def to_response(state: SessionState, r: TurnResult) -> ChatResponse:
+        _, _, stage_label = chemi_stage_for(state.chemi.get(r.active, 0))
         return ChatResponse(
             session_id=state.id, mode=r.mode,  # type: ignore[arg-type]
             active_character=r.active,  # type: ignore[arg-type]
@@ -130,6 +132,7 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
             engine=r.engine,
             notification=r.notification,
             memory_saved=r.memory_saved, knowledge_refs=r.knowledge_refs,
+            chemi_stage=stage_label,
         )
 
     def open_session(req: ChatRequest) -> SessionState:
@@ -236,7 +239,7 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
             draft,
             source_character=state.active_character,  # type: ignore[arg-type]
             turn=state.turns_used,
-            max_notes=settings.memory_max_notes,
+            max_notes=effective_memory_limit(settings.memory_max_notes, state.chemi),
         )
         if saved is None:
             raise HTTPException(status_code=422, detail="민감한 개인정보가 포함되어 기억 노트에 저장할 수 없어요.")

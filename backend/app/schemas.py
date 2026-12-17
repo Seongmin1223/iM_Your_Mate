@@ -224,6 +224,7 @@ class ChatResponse(BaseModel):
     # 이번 턴에 기억 노트에 신규/갱신 저장된 추상화 항목 및 참조한 금융 지식 카드 id
     memory_saved: list[MemoryNote] = Field(default_factory=list)
     knowledge_refs: list[str] = Field(default_factory=list)
+    chemi_stage: str = ""
 
 
 class CharacterPublic(BaseModel):

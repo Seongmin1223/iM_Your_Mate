@@ -19,7 +19,7 @@ const TOOL = {
 const S = { chars: {}, order: [], session: null, daily: null, active: null, mode: "daily", busy: false, engine: "",
             afterStart: null, notifs: [], subs: [], events: [], memory: [], memoryLimit: 12, prefillDone: null,
             quotaLeft: null, quotaLimit: null, lastTokenCost: 0, lastTokenLabel: "", taskGrace: false,
-            shop: null, equippedThemeClass: "", equippedCostumeBadge: "" };
+            shop: null, equippedThemeClass: "", equippedCostumeBadge: "", chemiStage: "" };
 const ACTION_LABEL = { proceed: "바로 진행", later: "나중에", stop: "그만 알려줘" };
 const MEMORY_CAT = {
   profile: "기본정보", housing: "주거·고정비", goal: "저축·목표",
@@ -171,6 +171,10 @@ function closeChat() {
   refreshTriggers();
 }
 
+function chemiStageLabel(v) {
+  return v >= 80 ? "Lv.4 단골" : v >= 50 ? "Lv.3 찐친" : v >= 20 ? "Lv.2 편한 사이" : "Lv.1 첫 만남";
+}
+
 async function renderChemi() {
   const box = $("#chemi-list");
   box.innerHTML = "";
@@ -182,10 +186,12 @@ async function renderChemi() {
     const v = chemi[id] || 0;
     const row = el("div", "chemi-row");
     row.appendChild(img(AVATAR(id)));
-    row.appendChild(el("span", "", S.chars[id].name));
+    const nm = el("div", "chemi-meta");
+    nm.append(el("span", "", S.chars[id].name), el("small", "chemi-lv", chemiStageLabel(v)));
+    row.appendChild(nm);
     const bar = el("div", "bar");
     const fill = el("i");
-    fill.style.width = `${Math.min(100, v * 5)}%`;
+    fill.style.width = `${Math.min(100, v)}%`;
     bar.appendChild(fill);
     row.appendChild(bar);
     row.appendChild(el("span", "muted", `${v}`));
@@ -377,6 +383,7 @@ function renderTurn(r) {
   S.lastTokenCost = r.token_cost || 0;
   S.lastTokenLabel = r.token_label || "";
   S.taskGrace = Boolean(r.task_grace);
+  S.chemiStage = r.chemi_stage || "";
   renderQuota();
   if (r.engine !== "trigger-template") S.engine = r.engine;
   if (r.handoff && !r.handoff.bridge && r.handoff.reason === "daily") system("일상 대화창으로 돌아왔어요");
@@ -596,7 +603,10 @@ function updateHeader() {
   const c = S.chars[S.active];
   $("#top-avatar").src = AVATAR(c.id);
   $("#top-name").textContent = S.equippedCostumeBadge ? `${c.name} · ${S.equippedCostumeBadge}` : c.name;
-  $("#top-sub").textContent = S.mode === "specialist" ? `전문 ${c.area} · ${c.area_name}` : `내 일상 메이트 · ${c.tone}`;
+  const stageSuffix = S.chemiStage ? ` · ${S.chemiStage}` : "";
+  $("#top-sub").textContent = S.mode === "specialist"
+    ? `전문 ${c.area} · ${c.area_name}${stageSuffix}`
+    : `내 일상 메이트${stageSuffix} · ${c.tone}`;
   $("#back-daily").classList.toggle("hidden", S.mode !== "specialist");
   if (S.mode === "specialist") $("#back-daily").textContent = `전문 ${c.area} · ${c.area_name} 상담 중  ·  일상 대화로 돌아가기 ›`;
   $("#engine").textContent = engineLabel();

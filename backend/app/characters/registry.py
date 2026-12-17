@@ -38,6 +38,27 @@ def josa(word: str, kind: str) -> str:
     return word + (with_batchim if has_jongseong(word) else without)
 
 
+def chemi_stage_for(score: int) -> tuple[int, str, str]:
+    """케미 점수(0~100)를 4단계 등급(레벨, 키, 표시명)으로 변환한다."""
+    if score >= 80:
+        return 4, "lv4", "Lv.4 단골 파트너"
+    if score >= 50:
+        return 3, "lv3", "Lv.3 찐친 메이트"
+    if score >= 20:
+        return 2, "lv2", "Lv.2 편한 사이"
+    return 1, "lv1", "Lv.1 첫 만남"
+
+
+def effective_memory_limit(base_limit: int, chemi: dict[str, int]) -> int:
+    """케미 Lv.3(50+) 달성 시 기억 노트 +4칸(16칸), Lv.4(80+) 시 +8칸(20칸) 자동 확장."""
+    peak = max(chemi.values(), default=0)
+    if peak >= 80:
+        return base_limit + 8
+    if peak >= 50:
+        return base_limit + 4
+    return base_limit
+
+
 @dataclass(frozen=True)
 class Character:
     id: str
@@ -67,6 +88,11 @@ class Character:
     daily_greeting: str     # 새 일상 메이트로 뽑혔을 때
     quick_tasks: tuple[str, ...]
     welcome_back: str
+    chemi_stages: dict[str, str]
+
+    def chemi_guide(self, score: int) -> tuple[str, str]:
+        _, key, label = chemi_stage_for(score)
+        return label, self.chemi_stages.get(key, "")
 
     def public(self) -> CharacterPublic:
         return CharacterPublic(
@@ -148,6 +174,7 @@ def _load(path: Path) -> Character:
         daily_greeting=raw["daily_greeting"],
         quick_tasks=tuple(raw["quick_tasks"]),
         welcome_back=raw["welcome_back"],
+        chemi_stages=dict(raw.get("chemi_stages") or {}),
     )
 
 
