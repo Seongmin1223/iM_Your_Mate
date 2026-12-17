@@ -1,0 +1,436 @@
+"""Upstage Solar 어댑터 · 금융 지식 팩(Mini-RAG) · L5 보이는 기억 노트 · Pre-fill 통합 테스트."""
+from __future__ import annotations
+
+import json
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app.characters.registry import load_registry
+from app.config import Settings
+from app.gateway.quota import can_chat, quota_left
+from app.knowledge.retriever import cards_by_id, format_knowledge_blocks, linked_cross_domain_hints, load_cards, retrieve_knowledge
+from app.llm import solar as solar_mod
+from app.llm.base import TurnContext
+from app.llm.baze import BazeError, BazeGenerator, DEFAULT_BAZE_MODELS
+from app.llm.demo import DemoGenerator
+from app.llm.gemini import GeminiGenerator
+from app.llm.solar import SolarError, SolarGenerator
+from app.main import build_generator, create_app
+from app.memory.notes import extract_memory_drafts, upsert_memory_note
+from app.orchestration.prompts import build_messages, build_system_prompt
+from app.prefill.engine import build_prefill
+from app.schemas import Domain, MemoryNote, MemoryNoteDraft, RouteDecision
+from app.session import SqliteSessionStore
+
+FAST = dict(llm_provider="demo", typing_min_ms=0, typing_ms_per_char=0, typing_max_ms=0, session_backend="memory")
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+@pytest.fixture
+def client():
+    return TestClient(create_app(Settings(**FAST), generator=DemoGenerator(), serve_frontend=False))
+
+
+# ================= 1. Upstage Solar 어댑터 =================
+
+def test_provider_resolution_prefers_solar_then_gemini_then_demo():
+    assert Settings(baze_api_key="bz-k", upstage_api_key="sk-up", gemini_api_key="gm").resolved_provider == "baze"
+    assert Settings(upstage_api_key="sk-up", gemini_api_key="gm").resolved_provider == "solar"
+    assert Settings(upstage_api_key="", gemini_api_key="gm").resolved_provider == "gemini"
+    assert Settings(upstage_api_key="", gemini_api_key="").resolved_provider == "demo"
+    assert Settings(llm_provider="gemini", upstage_api_key="sk-up", gemini_api_key="gm").resolved_provider == "gemini"
+    gen = build_generator(Settings(llm_provider="solar", upstage_api_key="sk-test", solar_model="solar-pro-4"))
+    assert isinstance(gen, SolarGenerator) and gen.mode == "solar:solar-pro-4"
+    bgen = build_generator(Settings(llm_provider="baze", baze_api_key="bz-test"))
+    assert isinstance(bgen, BazeGenerator) and bgen.models == DEFAULT_BAZE_MODELS
+    assert bgen.mode == "baze:gemini-4-hydrogen"
+
+
+@pytest.mark.anyio
+async def test_baze_priority_order_and_failover_chain():
+    tried = []
+    seen_payloads = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        assert str(req.url) == "https://api.baze.co/v1/gateway/chat/completions/"
+        assert req.headers.get("authorization") == "Bearer bz-secret"
+        body = json.loads(req.content)
+        tried.append(body["model"])
+        seen_payloads.append(body)
+        # 1순위(hydrogen) 429, 2순위(neon) 503 → 3순위(gpt-6-luna) 성공
+        if body["model"] == "gemini-4-hydrogen":
+            return httpx.Response(429, json={"error": "rate limit"})
+        if body["model"] == "gemini-4-neon":
+            return httpx.Response(503, json={"error": "upstream busy"})
+        return httpx.Response(200, json={
+            "choices": [{"message": {"content": json.dumps({"domain": "credit", "confidence": 0.91})}}]
+        })
+
+    gen = BazeGenerator("bz-secret", client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    assert list(gen.models) == [
+        "gemini-4-hydrogen", "gemini-4-neon", "gpt-6-luna", "gpt-6.1-terra", "gpt-6-sol", "gpt-6.1-sol",
+    ]
+    res = await gen.classify("전세대출 문의")
+    assert res == (Domain.CREDIT, 0.91)
+    assert tried == ["gemini-4-hydrogen", "gemini-4-neon", "gpt-6-luna"]
+    assert gen.mode == "baze:gpt-6-luna"
+    # Gemini 4 / GPT-6 는 temperature 미전달 + 충분한 max_tokens + strict json_schema
+    assert all("temperature" not in p and p["max_tokens"] >= 4096 for p in seen_payloads)
+    assert all(p["response_format"]["type"] == "json_schema" for p in seen_payloads)
+
+
+@pytest.mark.anyio
+async def test_baze_stops_immediately_on_401_and_falls_back_400_to_json_object():
+    auth_calls = []
+
+    def bad_key(_req: httpx.Request) -> httpx.Response:
+        auth_calls.append(1)
+        return httpx.Response(401, json={"error": "invalid key"})
+
+    gen401 = BazeGenerator("bad", client=httpx.AsyncClient(transport=httpx.MockTransport(bad_key)))
+    with pytest.raises(BazeError) as err:
+        await gen401.classify("안녕")
+    assert err.value.status == 401 and len(auth_calls) == 1
+
+    formats = []
+
+    def strict_400(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content)
+        formats.append((body["model"], body["response_format"]["type"]))
+        if body["response_format"]["type"] == "json_schema":
+            return httpx.Response(400, json={"error": "strict unsupported"})
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"domain": "smalltalk", "confidence": 0.9}'}}]})
+
+    gen400 = BazeGenerator("ok", client=httpx.AsyncClient(transport=httpx.MockTransport(strict_400)))
+    assert await gen400.classify("안녕") == (Domain.SMALLTALK, 0.9)
+    assert formats == [("gemini-4-hydrogen", "json_schema"), ("gemini-4-hydrogen", "json_object")]
+
+
+@pytest.mark.anyio
+async def test_solar_generate_turn_sends_structured_schema_and_parses():
+    seen = {}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen["url"] = str(req.url)
+        seen["auth"] = req.headers.get("authorization")
+        seen["body"] = json.loads(req.content)
+        payload = {
+            "action_narration": "안경을 척 올리며",
+            "sticker_id": "ttokdi_scan",
+            "reply_bubbles": ["스트레스 DSR 3단계 기준으로 마통 한도부터 보자!"],
+            "suggested_replies": ["원샷한도조회 해볼래"],
+            "tool_call": {"name": "oneshot_limit_check", "summary": "원샷 한도조회 준비"},
+            "checklist_add": "미사용 마통 정리",
+            "memory_note": {
+                "category": "profile",
+                "key": "profile.income_band",
+                "summary": "연 소득 약 3,500만 원대",
+                "value": "3,500만 원",
+            },
+            "chemi_delta": 2,
+            "handoff_cta": "oneshot",
+        }
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(payload, ensure_ascii=False)}}]})
+
+    reg = load_registry()
+    gen = SolarGenerator("up-secret", "solar-pro-4", client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    ctx = TurnContext(
+        character=reg["ttokdi"],
+        user_text="연봉 3500인데 마통 있으면 한도 줄어?",
+        history=[],
+        route=RouteDecision(domain=Domain.CREDIT, confidence=0.95),
+        names={c.id: c.name for c in reg.all()},
+        mode="specialist",
+    )
+    turn = await gen.generate_turn(ctx)
+
+    assert seen["url"] == "https://api.upstage.ai/v1/chat/completions"
+    assert seen["auth"] == "Bearer up-secret"
+    assert seen["body"]["response_format"]["type"] == "json_schema"
+    assert seen["body"]["response_format"]["json_schema"]["schema"]["additionalProperties"] is False
+    assert seen["body"]["reasoning_effort"] == "low"
+    assert turn.tool_call and turn.tool_call.name == "oneshot_limit_check"
+    assert turn.memory_note and turn.memory_note.key == "profile.income_band"
+
+
+@pytest.mark.anyio
+async def test_solar_falls_back_to_json_object_on_400():
+    calls = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content)
+        calls.append(body["response_format"]["type"])
+        if len(calls) == 1:
+            return httpx.Response(400, json={"error": {"message": "json_schema unsupported"}})
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"domain": "credit", "confidence": 0.88}'}}]})
+
+    gen = SolarGenerator("k", "solar-pro", client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    res = await gen.classify("전세대출 문의")
+    assert res == (Domain.CREDIT, 0.88)
+    assert calls == ["json_schema", "json_object"]
+
+
+@pytest.mark.anyio
+async def test_solar_retries_once_on_503_then_fails(monkeypatch):
+    monkeypatch.setattr(solar_mod, "RETRY_DELAY_SEC", 0)
+    statuses = iter([503, 200])
+
+    def handler(_req: httpx.Request) -> httpx.Response:
+        st = next(statuses)
+        if st != 200:
+            return httpx.Response(st, json={"error": "busy"})
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"domain": "smalltalk", "confidence": 0.9}'}}]})
+
+    gen = SolarGenerator("k", "solar-pro-4", client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    assert await gen.classify("안녕") == (Domain.SMALLTALK, 0.9)
+
+    gen_fail = SolarGenerator("k", "solar-pro-4", client=httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _r: httpx.Response(503, json={}))))
+    with pytest.raises(SolarError) as e:
+        await gen_fail.classify("안녕")
+    assert e.value.status == 503
+
+
+@pytest.mark.anyio
+async def test_gemini4_hydrogen_clamps_minimal_to_low_and_omits_temperature():
+    seen = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content)
+        seen.append((str(req.url), body["generationConfig"]))
+        if len(seen) == 1:
+            out = {"domain": "smalltalk", "confidence": 0.95}
+        else:
+            out = {
+                "action_narration": "반갑게 손을 흔들며",
+                "sticker_id": "dandi_proud",
+                "reply_bubbles": ["안녕! 오늘도 화이팅이야!"],
+                "suggested_replies": ["오늘 야근 힘들어"],
+                "tool_call": {"name": "none", "summary": ""},
+                "checklist_add": None,
+                "memory_note": None,
+                "chemi_delta": 1,
+                "handoff_cta": "none",
+            }
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": json.dumps(out, ensure_ascii=False)}]}}]})
+
+    reg = load_registry()
+    gen = GeminiGenerator("gm-key", "gemini-4-hydrogen", client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    assert await gen.classify("안녕~") == (Domain.SMALLTALK, 0.95)
+
+    ctx = TurnContext(
+        character=reg["dandi"], user_text="안녕~", history=[],
+        route=RouteDecision(domain=Domain.SMALLTALK, confidence=0.95),
+        names={c.id: c.name for c in reg.all()}, mode="daily",
+    )
+    turn = await gen.generate_turn(ctx)
+    assert turn.reply_bubbles == ["안녕! 오늘도 화이팅이야!"]
+
+    for url, cfg in seen:
+        assert "gemini-4-hydrogen:generateContent" in url
+        assert cfg["thinkingConfig"] == {"thinkingLevel": "low"}   # minimal 대신 low (4.x 400 방지)
+        assert "temperature" not in cfg
+        assert cfg["maxOutputTokens"] >= 1536
+
+
+# ================= 2. 금융 지식 팩 & 경량 검색기 =================
+
+def test_knowledge_retriever_matches_core_scenarios():
+    c1 = retrieve_knowledge(Domain.CREDIT, "마통 안 쓰는데 DSR 3단계에 잡혀?")
+    assert c1 and c1[0].id == "credit_stress_dsr_3"
+    assert any("1.5%" in f for f in c1[0].facts)
+
+    c2 = retrieve_knowledge(Domain.SPENDING, "청년월세 지원금 신청 조건이 뭐야?")
+    assert c2 and c2[0].id == "spending_youth_rent_subsidy"
+    assert any("24개월" in f for f in c2[0].facts)
+
+    c3 = retrieve_knowledge(Domain.SPENDING, "월세 세액공제 한도 얼마야?")
+    assert c3 and c3[0].id == "spending_rent_tax_credit"
+    assert any("1,400만 원" in f for f in c3[0].facts)
+
+    c4 = retrieve_knowledge(Domain.ASSET, "급전 필요한데 적금 중도해지해야 해?")
+    assert c4 and c4[0].id == "asset_cancel_vs_deposit_loan"
+
+    c5 = retrieve_knowledge(Domain.SECURITY, "전세 계약서 특약이랑 등기부 봐줘")
+    assert c5 and c5[0].id == "security_lease_contract"
+
+    # 순수 수다는 지식을 안 붙이고, 금융 용어 질문(term_explain)만 근거를 찾는다
+    assert retrieve_knowledge(Domain.SMALLTALK, "오늘 날씨 좋다") == []
+    c_term = retrieve_knowledge(Domain.SMALLTALK, "ISA가 뭐야?", risk_tags=["term_explain"])
+    assert c_term and c_term[0].id == "asset_isa_irp_tax"
+
+
+def test_knowledge_packs_are_split_and_cross_linked():
+    all_cards = load_cards()
+    by_id = cards_by_id()
+    assert len(all_cards) == 17
+    assert {c.domain for c in all_cards} == {Domain.CREDIT, Domain.SPENDING, Domain.ASSET, Domain.SECURITY, Domain.DAILY_MONEY}
+    # 모든 related_cards 링크 유효성 및 타 영역 연계(예: 전세대출 ↔ 계약서, 청년월세 ↔ 청약통장) 확인
+    for c in all_cards:
+        assert all(ref in by_id for ref in c.related_cards)
+    jeonse = [by_id["credit_jeonse_roadmap"]]
+    hints = linked_cross_domain_hints(jeonse)
+    assert any("iM꺽정" in h for h in hints)
+    blocks = format_knowledge_blocks(jeonse)
+    assert any("타 영역 연계 참고" in b and "iM꺽정" in b for b in blocks)
+
+    # 기억 노트 key(housing.rent_amount)가 월세 관련 카드를 부스팅하는지 확인
+    rent_note = MemoryNote(id="m1", category="housing", key="housing.rent_amount",
+                           summary="월세 약 50만 원", value="500,000원", source_character="dandi")
+    boosted = retrieve_knowledge(Domain.SPENDING, "놓치는 혜택 없어?", memory_notes=[rent_note])
+    assert any(c.id in {"spending_youth_rent_subsidy", "spending_rent_tax_credit"} for c in boosted)
+
+
+def test_daily_quota_resets_next_day_and_keeps_share_bonus():
+    from app.session import SessionState
+    s = Settings(quota_enabled=True, quota_base=2, quota_share_bonus=3)
+    st = SessionState(id="q1", daily_mate="dandi", active_character="dandi")
+
+    assert quota_left(st, s, today="2026-12-17") == 2
+    st.record_turn("2026-12-17")
+    st.record_turn("2026-12-17")
+    assert quota_left(st, s, today="2026-12-17") == 0
+    assert can_chat(st, s, today="2026-12-17") is False
+
+    # 당일 친구 공유 보상 적용
+    st.record_share("2026-12-17")
+    assert quota_left(st, s, today="2026-12-17") == 3
+    assert can_chat(st, s, today="2026-12-17") is True
+
+    # 다음 날(KST 자정 경과)이면 일일 무료 대화 한도 자동 초기화
+    assert quota_left(st, s, today="2026-12-18") == 2
+    assert st.daily_turns_used == 0 and st.turns_used == 2
+
+
+def test_prompt_injects_knowledge_and_memory_notes():
+    reg = load_registry()
+    cards = retrieve_knowledge(Domain.CREDIT, "DSR 알려줘")
+    note = MemoryNote(id="n1", category="profile", key="profile.income_band",
+                      summary="연 소득 약 3,500만 원대", value="3,500만 원", source_character="ttokdi")
+    ctx = TurnContext(
+        character=reg["ttokdi"],
+        user_text="DSR 알려줘",
+        history=[],
+        route=RouteDecision(domain=Domain.CREDIT, confidence=0.9),
+        names={c.id: c.name for c in reg.all()},
+        mode="specialist",
+        memory_notes=[note],
+        knowledge_blocks=format_knowledge_blocks(cards),
+    )
+    sys_prompt = build_system_prompt(ctx)
+    assert "검증된 금융 기준" in sys_prompt and "1.5%" in sys_prompt
+    assert "메이트 기억 노트" in sys_prompt and "연 소득 약 3,500만 원대" in sys_prompt
+    msgs = build_messages(ctx)
+    assert msgs[0]["role"] == "system" and msgs[-1] == {"role": "user", "content": "DSR 알려줘"}
+
+
+# ================= 3. L5 보이는 기억 노트 =================
+
+def test_memory_extract_cap_pii_firewall_and_delete(client, tmp_path):
+    # 추상화 추출
+    drafts = extract_memory_drafts("대구 살고 연봉 3,500이야. 월세 50만 원 매달 25일에 나가.")
+    keys = {d.key for d in drafts}
+    assert {"profile.region", "profile.income_band", "housing.rent_amount", "housing.rent_day"} <= keys
+
+    # PII 방화벽: 정형 개인정보·마스킹 토큰 포함 시 저장 차단
+    notes: list[MemoryNote] = []
+    blocked = upsert_memory_note(
+        notes,
+        MemoryNoteDraft(category="profile", key="bad", summary="내 계좌 110-123-456789", value="110-123-456789"),
+        source_character="woody", turn=1,
+    )
+    assert blocked is None and notes == []
+
+    # 상한성 저장 (max_notes=2) & 동일 key 덮어쓰기
+    for i in range(3):
+        upsert_memory_note(
+            notes,
+            MemoryNoteDraft(category="goal", key=f"goal.k{i}", summary=f"목표 {i}", value=str(i)),
+            source_character="woody", turn=i, max_notes=2,
+        )
+    assert [n.key for n in notes] == ["goal.k1", "goal.k2"]
+    upsert_memory_note(
+        notes,
+        MemoryNoteDraft(category="goal", key="goal.k1", summary="목표 1 수정", value="1b"),
+        source_character="woody", turn=5, max_notes=2,
+    )
+    assert len(notes) == 2 and notes[-1].summary == "목표 1 수정"
+
+    # API 통합 + 물리적 단절(reset-context?clear=true 후에도 기억 노트 유지) + 개별 삭제
+    r1 = client.post("/api/chat", json={"daily_mate": "woody", "message": "대구 살고 월세 50만 원 매달 25일에 나가"}).json()
+    sid = r1["session_id"]
+    assert len(r1["memory_saved"]) >= 2
+
+    # 민감정보 수동 저장은 422로 거절
+    bad_res = client.post(f"/api/sessions/{sid}/memory", json={
+        "category": "profile", "key": "rrn", "summary": "주민번호 990101-1234567", "value": "",
+    })
+    assert bad_res.status_code == 422
+
+    # 대화 기록을 완전히 지워도(물리적 단절) 기억 노트는 남아 있음
+    client.post(f"/api/sessions/{sid}/reset-context?clear=true")
+    assert client.get(f"/api/sessions/{sid}/messages").json() == []
+    mem_list = client.get(f"/api/sessions/{sid}/memory").json()
+    assert len(mem_list) >= 2
+
+    # 항목 개별 삭제
+    target_id = mem_list[0]["id"]
+    assert client.delete(f"/api/sessions/{sid}/memory/{target_id}").json()["removed"] == 1
+    assert len(client.get(f"/api/sessions/{sid}/memory").json()) == len(mem_list) - 1
+
+    # SQLite 왕복 직렬화 검증
+    store = SqliteSessionStore(tmp_path / "mem.db")
+    st = store.create("woody")
+    upsert_memory_note(st.memory_notes, drafts[0], source_character="woody", turn=1)
+    store.save(st)
+    reloaded = SqliteSessionStore(tmp_path / "mem.db").get(st.id)
+    assert reloaded and len(reloaded.memory_notes) == 1 and reloaded.memory_notes[0].key == drafts[0].key
+
+
+# ================= 4. 목 데이터 + 기억 노트 Pre-fill =================
+
+def test_prefill_combines_memory_notes_and_mock_bank(client):
+    r1 = client.post("/api/chat", json={
+        "daily_mate": "ttokdi",
+        "message": "대구 살고 연봉 3,500에 보증금 1억이야",
+    }).json()
+    sid = r1["session_id"]
+
+    # 원샷 한도조회 Pre-fill: 기억 노트(소득·보증금·지역) + 목 계좌(신용점수·마통 한도) 결합
+    pf = client.get(f"/api/sessions/{sid}/prefill/oneshot_limit_check").json()
+    by_key = {f["key"]: f for f in pf["fields"]}
+    assert by_key["income"]["source"] == "memory_note" and "3,500" in by_key["income"]["value"]
+    assert by_key["deposit"]["source"] == "memory_note" and "1억" in by_key["deposit"]["value"]
+    assert by_key["region"]["source"] == "memory_note" and by_key["region"]["value"] == "대구"
+    assert by_key["credit_score"]["source"] == "mock_bank"
+
+    # 대화 중 실행 도구(balance_fill)도 기억 노트(월세 50만 원) + 목 계좌로 자동 Pre-fill
+    r2 = client.post("/api/chat", json={
+        "session_id": sid,
+        "daily_mate": "ttokdi",
+        "message": "이번 주 월세 50만 원 나가는데 통장 괜찮아?",
+    }).json()
+    tc = r2["turn"]["tool_call"]
+    assert tc and tc["name"] == "balance_fill" and tc["prefill"] is not None
+    pf2 = {f["key"]: f for f in tc["prefill"]["fields"]}
+    assert pf2["schedule"]["source"] == "memory_note" and "500,000원" in pf2["schedule"]["value"]
+    assert pf2["to_account"]["source"] == "mock_bank" and "4821" in pf2["to_account"]["value"]
+
+    # 직접 단위 호출: 트리거 슬롯 + 기억 노트 우선순위 확인
+    travel_notes = [
+        MemoryNote(id="t1", category="goal", key="goal.travel", summary="여행 계획: 오사카 3박 4일",
+                   value="오사카 3박 4일", source_character="dandi"),
+        MemoryNote(id="t2", category="goal", key="goal.travel_budget", summary="여행·환전 예산 50만 원",
+                   value="50만 원", source_character="dandi"),
+    ]
+    fx_pf = build_prefill("fx_exchange", memory_notes=travel_notes, slots={"rate": "889"})
+    assert fx_pf is not None
+    fx_map = {f.key: f for f in fx_pf.fields}
+    assert fx_map["currency"].source == "trigger_slot" and "889" in fx_map["currency"].value
+    assert fx_map["trip"].source == "memory_note" and "오사카" in fx_map["trip"].value

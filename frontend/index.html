@@ -131,6 +131,14 @@
             <button class="btn ghost" id="demo-btn-2">🧪 시연용 상황 만들기</button>
           </div>
         </div>
+        <h3 class="menu-title">내 기억 노트 <small>대화 원문과 분리 저장 · 개별 삭제 가능</small></h3>
+        <div class="panel flat sub-panel">
+          <div class="mem-bar">
+            <span id="memory-count-all" class="cap-badge">0 / 12</span>
+            <button class="mem-clear" id="memory-clear-all">전체 비우기</button>
+          </div>
+          <ul id="memory-list-all" class="memory-list"><li class="empty">아직 기억해 둔 특징이 없어요</li></ul>
+        </div>
         <h3 class="menu-title">자주 쓰는 메뉴</h3>
         <div class="menu-grid">
           <button data-demo>조회</button><button data-demo>이체</button><button data-demo>환전</button>
@@ -184,6 +192,7 @@
         <nav class="line-tabs">
           <button class="tab active" data-view="chat">대화창</button>
           <button class="tab" data-view="lounge">전문 영역 모아보기</button>
+          <span id="quota-pill" class="quota-pill hidden"></span>
           <button class="new-context" id="new-context">↻ 새 대화</button>
         </nav>
         <button id="back-daily" class="specialist-bar hidden"></button>
@@ -201,6 +210,15 @@
 
         <div id="view-lounge" class="view hidden">
           <div class="lounge">
+            <div class="panel flat">
+              <div class="panel-head">
+                <h2>보이는 기억 노트</h2>
+                <span id="memory-count" class="cap-badge">0 / 12</span>
+              </div>
+              <p class="mem-sub">대화 원문은 빼고 핵심 특징만 요약해요. 민감정보는 자동 차단돼요.</p>
+              <ul id="memory-list" class="memory-list"><li class="empty">아직 기억해 둔 특징이 없어요</li></ul>
+              <button class="mem-clear-row hidden" id="memory-clear">기억 노트 전체 비우기</button>
+            </div>
             <div class="panel flat">
               <div class="panel-head"><h2>진행 중 과업 보드</h2></div>
               <ul id="board-list" class="board-list"><li class="muted">아직 챙길 항목이 없어요</li></ul>
@@ -256,6 +274,19 @@
         <p class="sheet-sub">실서비스에선 환율·잔액·일정 데이터가 감지하는 '결정 순간'이에요.<br>대화에서 구독한 알림만 발송돼요.</p>
         <div id="event-list" class="event-list"></div>
         <button class="btn ghost sheet-close" data-close="demo-sheet">닫기</button>
+      </div>
+    </div>
+
+    <!-- 사전 입력(Pre-fill) 확인 시트 -->
+    <div id="prefill-sheet" class="sheet-backdrop hidden">
+      <div class="sheet tall" role="dialog" aria-label="사전 입력 확인">
+        <div class="sheet-title" id="prefill-title">사전 입력 확인</div>
+        <p class="sheet-sub" id="prefill-sub"></p>
+        <div id="prefill-fields" class="prefill-fields"></div>
+        <div class="btns prefill-actions">
+          <button class="btn ghost" data-close="prefill-sheet">닫기</button>
+          <button class="btn primary" id="prefill-confirm">본인 확인 후 실행 (데모)</button>
+        </div>
       </div>
     </div>
 

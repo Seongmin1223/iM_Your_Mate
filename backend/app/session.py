@@ -17,7 +17,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Any, Literal, Protocol
 
-from .schemas import CHARACTER_IDS, Domain, HandoffOffer, Notification, Subscription, SubscriptionOffer
+from .schemas import CHARACTER_IDS, Domain, HandoffOffer, MemoryNote, Notification, Subscription, SubscriptionOffer
 
 # divider: '새 대화' 구분선. 화면엔 남지만 LLM 맥락은 여기서 끊긴다
 Role = Literal["user", "mate", "divider"]
@@ -49,6 +49,8 @@ class SessionState:
     mode: Literal["daily", "specialist"] = "daily"
     history: deque[Message] = field(default_factory=lambda: deque(maxlen=TRANSCRIPT_LIMIT))
     checklist: list[str] = field(default_factory=list)
+    # L5 보이는 기억 노트: 대화 원문(history)과 물리적으로 분리된 추상화 특징 (상한 12개)
+    memory_notes: list[MemoryNote] = field(default_factory=list)
     chemi: dict[str, int] = field(default_factory=lambda: {c: 0 for c in CHARACTER_IDS})
     pending_offer: PendingOffer | None = None
     # 거절·무시한 영역은 이 턴 번호까지 다시 권하지 않는다
@@ -57,6 +59,10 @@ class SessionState:
     return_stack: list[str] = field(default_factory=list)
     turns_used: int = 0
     shares: int = 0
+    # 일일(KST) 무료 대화 횟수 제어용 카운터 (날짜가 바뀌면 자동 초기화)
+    quota_date: str = ""
+    daily_turns_used: int = 0
+    daily_shares: int = 0
     # 트리거 레이어: 대화 중 동의한 구독, 발생한 알림, 아직 답하지 않은 구독 제안, 거절한 구독 종류
     subscriptions: list[Subscription] = field(default_factory=list)
     notifications: list[Notification] = field(default_factory=list)
@@ -99,6 +105,23 @@ class SessionState:
     def suppress(self, domain: Domain, turns: int) -> None:
         self.declined_until[domain.value] = self.turns_used + turns
 
+    def sync_quota_day(self, today: str) -> None:
+        """KST 날짜가 바뀌면 일일 대화·공유 카운터를 초기화한다."""
+        if self.quota_date != today:
+            self.quota_date = today
+            self.daily_turns_used = 0
+            self.daily_shares = 0
+
+    def record_turn(self, today: str) -> None:
+        self.sync_quota_day(today)
+        self.turns_used += 1
+        self.daily_turns_used += 1
+
+    def record_share(self, today: str) -> None:
+        self.sync_quota_day(today)
+        self.shares += 1
+        self.daily_shares += 1
+
     # ---------- 직렬화 ----------
 
     def to_dict(self) -> dict[str, Any]:
@@ -110,6 +133,7 @@ class SessionState:
             "mode": self.mode,
             "history": [{"role": m.role, "text": m.text, "character": m.character} for m in self.history],
             "checklist": self.checklist,
+            "memory_notes": [n.model_dump() for n in self.memory_notes],
             "chemi": self.chemi,
             "pending_offer": None if p is None else {
                 "offer": p.offer.model_dump(), "domain": p.domain.value,
@@ -119,6 +143,9 @@ class SessionState:
             "return_stack": self.return_stack,
             "turns_used": self.turns_used,
             "shares": self.shares,
+            "quota_date": self.quota_date,
+            "daily_turns_used": self.daily_turns_used,
+            "daily_shares": self.daily_shares,
             "subscriptions": [s.model_dump() for s in self.subscriptions],
             "notifications": [n.model_dump() for n in self.notifications[-50:]],
             "pending_subscription": self.pending_subscription.model_dump() if self.pending_subscription else None,
@@ -135,6 +162,7 @@ class SessionState:
             mode=d.get("mode", "daily"),
             history=deque((Message(**m) for m in d.get("history", [])), maxlen=TRANSCRIPT_LIMIT),
             checklist=list(d.get("checklist", [])),
+            memory_notes=[MemoryNote.model_validate(n) for n in d.get("memory_notes", [])],
             chemi={**{c: 0 for c in CHARACTER_IDS}, **d.get("chemi", {})},
             pending_offer=None if not p else PendingOffer(
                 offer=HandoffOffer.model_validate(p["offer"]), domain=Domain(p["domain"]),
@@ -144,6 +172,9 @@ class SessionState:
             return_stack=list(d.get("return_stack", [])),
             turns_used=int(d.get("turns_used", 0)),
             shares=int(d.get("shares", 0)),
+            quota_date=str(d.get("quota_date", "")),
+            daily_turns_used=int(d.get("daily_turns_used", 0)),
+            daily_shares=int(d.get("daily_shares", 0)),
             subscriptions=[Subscription.model_validate(s) for s in d.get("subscriptions", [])],
             notifications=[Notification.model_validate(n) for n in d.get("notifications", [])],
             pending_subscription=(SubscriptionOffer.model_validate(d["pending_subscription"])

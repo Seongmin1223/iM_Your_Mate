@@ -1,11 +1,11 @@
-"""답변 생성기 인터페이스. Gemini 와 데모(오프라인) 구현이 같은 계약을 따른다."""
+"""답변 생성기 인터페이스. Upstage Solar · Gemini · 데모(오프라인) 구현이 같은 계약을 따른다."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
 from ..characters.registry import Character
-from ..schemas import BridgeLine, Domain, MateTurn, RouteDecision
+from ..schemas import BridgeLine, Domain, MateTurn, MemoryNote, RouteDecision
 from ..session import Message
 
 # chat: 일반 대화 / offer: 공감 후 전문 메이트 제안 / entry: 모아보기 1탭 입장
@@ -29,6 +29,8 @@ class TurnContext:
     offer_hint: str | None = None        # 제안 문장 예시 (캐릭터 말투)
     offer_urgent: bool = False
     checklist: list[str] = field(default_factory=list)
+    memory_notes: list[MemoryNote] = field(default_factory=list)
+    knowledge_blocks: list[str] = field(default_factory=list)
 
     @property
     def in_own_area(self) -> bool:

@@ -25,6 +25,8 @@ ToolName = Literal[
 ]
 CtaName = Literal["none", "oneshot", "legal_aid", "report_112"]
 ChatMode = Literal["daily", "specialist"]
+MemoryCategory = Literal["profile", "housing", "goal", "spending", "schedule", "preference"]
+PrefillSource = Literal["memory_note", "mock_bank", "chat_context", "trigger_slot"]
 
 
 class Domain(str, Enum):
@@ -43,11 +45,46 @@ AREA_CODE = {Domain.CREDIT: "A", Domain.SPENDING: "B", Domain.ASSET: "C", Domain
 
 # ---------- L3 구조화 출력 ----------
 
+class PrefillField(BaseModel):
+    """실행 전 사전 입력(Pre-fill) 항목 1개. 출처를 밝혀 사용자가 확인·수정할 수 있게 한다."""
+    key: str
+    label: str
+    value: str
+    source: PrefillSource
+    source_label: str
+
+
+class PrefillPayload(BaseModel):
+    title: str
+    fields: list[PrefillField] = Field(default_factory=list)
+    disclaimer: str = "사전 입력된 값이에요. 금액·내용을 직접 확인하고 수정한 뒤 본인 확인으로 실행해요."
+
+
+class MemoryNoteDraft(BaseModel):
+    """대화 원문이 아닌 추상화된 특징 1줄만 기억 노트에 저장하기 위한 초안."""
+    category: MemoryCategory
+    key: str = Field(min_length=2, max_length=40)
+    summary: str = Field(min_length=2, max_length=60)
+    value: str = Field("", max_length=40)
+
+
+class MemoryNote(BaseModel):
+    id: str
+    category: MemoryCategory
+    key: str
+    summary: str
+    value: str = ""
+    source_character: CharacterId
+    updated_turn: int = 0
+
+
 class ToolCall(BaseModel):
     name: ToolName = "none"
     summary: str = ""
     # 전금법·'Agent 2단계 승인': 자금 이동·개설은 항상 본인 확인 후 실행
     requires_confirmation: bool = True
+    # 목 계좌 데이터 + 저장된 기억 노트 기반 사전 입력(Pre-fill)
+    prefill: PrefillPayload | None = None
 
 
 class MateTurn(BaseModel):
@@ -57,6 +94,7 @@ class MateTurn(BaseModel):
     suggested_replies: list[str] = Field(default_factory=list, max_length=3)
     tool_call: ToolCall | None = None
     checklist_add: str | None = None
+    memory_note: MemoryNoteDraft | None = None
     chemi_delta: int = Field(0, ge=-2, le=3)
     handoff_cta: CtaName = "none"
     # 트리거 레이어: 이 턴에 붙는 알림 구독 제안 (LLM 이 아니라 엔진이 붙인다)
@@ -179,6 +217,9 @@ class ChatResponse(BaseModel):
     engine: str
     # 알림에서 이어진 대화라면 그 알림 (화면이 [바로 진행/나중에/그만 알려줘] 칩을 띄움)
     notification: Notification | None = None
+    # 이번 턴에 기억 노트에 신규/갱신 저장된 추상화 항목 및 참조한 금융 지식 카드 id
+    memory_saved: list[MemoryNote] = Field(default_factory=list)
+    knowledge_refs: list[str] = Field(default_factory=list)
 
 
 class CharacterPublic(BaseModel):
@@ -207,5 +248,7 @@ class SessionView(BaseModel):
     active_character: CharacterId
     return_stack: list[str]
     checklist: list[str]
+    memory_notes: list[MemoryNote] = Field(default_factory=list)
+    memory_limit: int = 12
     chemi: dict[str, int]
     quota_left: int | None

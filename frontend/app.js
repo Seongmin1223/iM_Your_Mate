@@ -17,8 +17,12 @@ const TOOL = {
 };
 
 const S = { chars: {}, order: [], session: null, daily: null, active: null, mode: "daily", busy: false, engine: "",
-            afterStart: null, notifs: [], subs: [], events: [] };
+            afterStart: null, notifs: [], subs: [], events: [], memory: [], memoryLimit: 12, prefillDone: null, quotaLeft: null };
 const ACTION_LABEL = { proceed: "바로 진행", later: "나중에", stop: "그만 알려줘" };
+const MEMORY_CAT = {
+  profile: "기본정보", housing: "주거·고정비", goal: "저축·목표",
+  spending: "소비·혜택", schedule: "일정", preference: "선호",
+};
 
 // 캐릭터 이미지 다양화: 상황별로 다른 스티커(전신 일러스트)를 쓴다
 const PIC = {
@@ -100,9 +104,12 @@ function bindAppShell() {
   $("#demo-btn").onclick = openDemoSheet;
   $("#demo-btn-2").onclick = openDemoSheet;
   $("#sub-reset").onclick = resetSubscriptions;
+  $("#memory-clear").onclick = clearMemoryAll;
+  $("#memory-clear-all").onclick = clearMemoryAll;
+  $("#prefill-confirm").onclick = confirmPrefill;
   $("#push").onclick = () => { const id = $("#push").dataset.id; hidePush(); if (id) openNotification(id); };
   document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => $(`#${b.dataset.close}`).classList.add("hidden")));
-  ["#notif-sheet", "#demo-sheet"].forEach((s) => ($(s).onclick = (e) => { if (e.target === $(s)) $(s).classList.add("hidden"); }));
+  ["#notif-sheet", "#demo-sheet", "#prefill-sheet"].forEach((s) => ($(s).onclick = (e) => { if (e.target === $(s)) $(s).classList.add("hidden"); }));
   $("#hide-amount").onchange = (e) => $("#phone").classList.toggle("amount-hidden", e.target.checked);
   document.querySelectorAll("[data-demo]").forEach((b) => (b.onclick = () => toast("데모에서는 메이트 기능만 동작해요")));
   const tick = () => {
@@ -129,7 +136,7 @@ function switchScreen(name) {
   document.querySelectorAll(".tb").forEach((b) => b.classList.toggle("on", b.dataset.screen === name));
   $("#phone").classList.toggle("white-top", name !== "home");
   if (name === "benefits") renderChemi();
-  if (name === "all") refreshTriggers();
+  if (name === "all") { refreshTriggers(); refreshMemory(); }
 }
 
 // 대화 화면 열기. after: 메이트가 정해진 뒤 실행할 동작 (첫 진입이면 고른 직후 실행)
@@ -184,7 +191,10 @@ async function renderChemi() {
 
 function engineLabel() {
   return S.engine === "demo" ? "목업 응답"
-    : S.engine.includes("fallback") ? "AI 연결 실패" : S.engine.replace("gemini:", "Gemini ");
+    : S.engine.includes("fallback") ? "AI 연결 실패"
+    : S.engine.startsWith("baze:") ? S.engine.replace("baze:", "BAZE · ")
+    : S.engine.startsWith("solar:") ? S.engine.replace("solar:", "Solar ")
+    : S.engine.replace("gemini:", "Gemini ");
 }
 
 function toast(text) {
@@ -204,7 +214,8 @@ async function restore() {
     if (!res.ok) { saved.clear(); return; }   // 만료·삭제된 세션 → 온보딩부터
     const v = await res.json();
     const msgs = await (await fetch(`/api/sessions/${prev.session}/messages`)).json();
-    Object.assign(S, { session: v.session_id, daily: v.daily_mate, active: v.active_character, mode: v.mode });
+    Object.assign(S, { session: v.session_id, daily: v.daily_mate, active: v.active_character, mode: v.mode, quotaLeft: v.quota_left });
+    renderQuota();
     msgs.forEach((m) => (m.role === "user" ? userBubble(m.text)
       : m.role === "divider" ? divider() : mateMessage(m.character, "", [m.text], null)));
     system("이전 대화를 이어서 불러왔어요");
@@ -355,6 +366,8 @@ function renderTurn(r) {
   S.active = r.active_character;
   saved.store();
   S.mode = r.mode;
+  S.quotaLeft = r.quota_left;
+  renderQuota();
   if (r.engine !== "trigger-template") S.engine = r.engine;
   if (r.handoff && !r.handoff.bridge && r.handoff.reason === "daily") system("일상 대화창으로 돌아왔어요");
   updateHeader();
@@ -384,6 +397,10 @@ function renderTurn(r) {
   if (r.offer) col.appendChild(offerCard(r.offer));
   if (t.subscription_offer) col.appendChild(subscriptionCard(t.subscription_offer));
   if (t.checklist_add) system(`📝 과업 보드에 추가: ${t.checklist_add}`);
+  if (r.memory_saved?.length) {
+    system(`🧠 기억 노트 저장: ${r.memory_saved.map((m) => m.summary).join(" · ")}`);
+    refreshMemory();
+  }
   if (r.notification) refreshTriggers();
 
   const chips = [];
@@ -460,10 +477,33 @@ function toolCard(tool) {
   const card = el("div", "card");
   card.appendChild(el("div", "tag", `🔒 ${TOOL[tool.name] || tool.name} · 본인 확인 후 실행`));
   card.appendChild(el("div", "", tool.summary));
+  if (tool.prefill?.fields?.length) {
+    const box = el("div", "prefill-preview");
+    tool.prefill.fields.slice(0, 3).forEach((f) => {
+      const line = el("div", "pf-line");
+      line.append(
+        el("span", "pf-lbl", f.label),
+        el("b", "pf-val", f.value),
+        el("span", `pf-src ${f.source}`, f.source_label),
+      );
+      box.appendChild(line);
+    });
+    card.appendChild(box);
+  }
   const btns = el("div", "btns");
-  const ok = el("button", "btn primary", "확인하고 실행");
+  const ok = el("button", "btn primary", tool.prefill ? "사전 입력 확인" : "확인하고 실행");
   const skip = el("button", "btn ghost", "다음에");
-  ok.onclick = () => { disable(card); system("시연용 화면이에요. 실제 앱에선 여기서 본인 인증 후 실행돼요."); };
+  ok.onclick = () => {
+    if (tool.prefill) {
+      openPrefillSheet(tool.prefill, () => {
+        disable(card);
+        system(`✅ ${tool.prefill.title} 확인 완료 (시연용 화면이에요. 실제 앱에선 본인 인증 후 실행돼요.)`);
+      });
+    } else {
+      disable(card);
+      system("시연용 화면이에요. 실제 앱에선 여기서 본인 인증 후 실행돼요.");
+    }
+  };
   skip.onclick = () => disable(card);
   btns.append(ok, skip);
   card.appendChild(btns);
@@ -476,9 +516,46 @@ function ctaCard(name) {
   card.appendChild(el("div", "tag", c.tag));
   card.appendChild(el("div", "", c.text));
   const btn = el("button", `btn primary${c.urgent ? " urgent" : ""}`, c.btn);
-  btn.onclick = () => system("시연용 화면이에요. 실제 앱에선 공식 화면으로 이동해요.");
+  btn.onclick = async () => {
+    if (name === "oneshot" && S.session) {
+      try {
+        const res = await fetch(`/api/sessions/${S.session}/prefill/oneshot_limit_check`);
+        if (res.ok) {
+          openPrefillSheet(await res.json(), () => system("시연용 화면이에요. 실제 앱에선 공식 원샷한도조회 화면으로 넘겨요."));
+          return;
+        }
+      } catch { /* 폴백 */ }
+    }
+    system("시연용 화면이에요. 실제 앱에선 공식 화면으로 이동해요.");
+  };
   card.appendChild(btn);
   return card;
+}
+
+function openPrefillSheet(payload, onConfirm) {
+  $("#prefill-title").textContent = payload.title;
+  $("#prefill-sub").textContent = payload.disclaimer || "";
+  const box = $("#prefill-fields");
+  box.innerHTML = "";
+  payload.fields.forEach((f) => {
+    const row = el("label", "pf-field");
+    const head = el("div", "pf-field-head");
+    head.append(el("span", "", f.label), el("span", `pf-src ${f.source}`, f.source_label));
+    const input = el("input");
+    input.type = "text";
+    input.value = f.value;
+    row.append(head, input);
+    box.appendChild(row);
+  });
+  S.prefillDone = onConfirm || null;
+  $("#prefill-sheet").classList.remove("hidden");
+}
+
+function confirmPrefill() {
+  $("#prefill-sheet").classList.add("hidden");
+  const done = S.prefillDone;
+  S.prefillDone = null;
+  if (done) done();
 }
 
 function setChips(items) {
@@ -499,6 +576,20 @@ function updateHeader() {
   $("#back-daily").classList.toggle("hidden", S.mode !== "specialist");
   if (S.mode === "specialist") $("#back-daily").textContent = `전문 ${c.area} · ${c.area_name} 상담 중  ·  일상 대화로 돌아가기 ›`;
   $("#engine").textContent = engineLabel();
+  renderQuota();
+}
+
+function renderQuota() {
+  const pill = $("#quota-pill");
+  if (!pill) return;
+  if (S.quotaLeft === null || S.quotaLeft === undefined) {
+    pill.classList.add("hidden");
+    return;
+  }
+  pill.textContent = `오늘 ${S.quotaLeft}회`;
+  pill.classList.toggle("low", S.quotaLeft > 0 && S.quotaLeft <= 3);
+  pill.classList.toggle("empty", S.quotaLeft === 0);
+  pill.classList.remove("hidden");
 }
 
 function renderLounge(selector) {
@@ -534,6 +625,58 @@ async function refreshBoard() {
   list.innerHTML = "";
   if (!v.checklist.length) list.appendChild(el("li", "muted", "아직 챙길 항목이 없어요"));
   v.checklist.forEach((item) => list.appendChild(el("li", "", item)));
+  S.memory = v.memory_notes || [];
+  S.memoryLimit = v.memory_limit || 12;
+  renderMemoryNotes();
+}
+
+async function refreshMemory() {
+  if (!S.session) { S.memory = []; renderMemoryNotes(); return; }
+  try {
+    const res = await fetch(`/api/sessions/${S.session}/memory`);
+    if (res.ok) S.memory = await res.json();
+  } catch { /* 무시 */ }
+  renderMemoryNotes();
+}
+
+function renderMemoryNotes() {
+  const countText = `${S.memory.length} / ${S.memoryLimit}`;
+  ["#memory-count", "#memory-count-all"].forEach((s) => { if ($(s)) $(s).textContent = countText; });
+  if ($("#memory-clear")) $("#memory-clear").classList.toggle("hidden", !S.memory.length);
+  if ($("#memory-clear-all")) $("#memory-clear-all").classList.toggle("hidden", !S.memory.length);
+  ["#memory-list", "#memory-list-all"].forEach((sel) => {
+    const box = $(sel);
+    if (!box) return;
+    box.innerHTML = "";
+    if (!S.memory.length) {
+      box.appendChild(el("li", "empty", "아직 기억해 둔 특징이 없어요. 대화하면 월세·목표·여행 계획 등을 추상화해 적어둬요."));
+      return;
+    }
+    [...S.memory].reverse().forEach((n) => {
+      const li = el("li");
+      li.appendChild(el("span", "mem-cat", MEMORY_CAT[n.category] || n.category));
+      li.appendChild(el("span", "mem-txt", n.summary));
+      const del = el("button", "mem-del", "삭제");
+      del.onclick = () => deleteMemoryOne(n.id);
+      li.appendChild(del);
+      box.appendChild(li);
+    });
+  });
+}
+
+async function deleteMemoryOne(noteId) {
+  if (!S.session) return;
+  await fetch(`/api/sessions/${S.session}/memory/${noteId}`, { method: "DELETE" });
+  toast("선택한 기억을 지웠어요");
+  refreshMemory();
+}
+
+async function clearMemoryAll() {
+  if (!S.session || !S.memory.length) return;
+  if (!confirm("저장된 기억 노트를 모두 비울까요? (대화 화면 기록은 그대로 남아요)")) return;
+  await fetch(`/api/sessions/${S.session}/memory`, { method: "DELETE" });
+  toast("기억 노트를 모두 비웠어요");
+  refreshMemory();
 }
 
 // ---------- 트리거 레이어: 대화 내 구독 → 결정 순간 → 대화창 직행 ----------

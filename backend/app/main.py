@@ -19,11 +19,13 @@ from fastapi.staticfiles import StaticFiles
 
 from .characters.registry import CharacterRegistry, load_registry
 from .config import Settings
-from .gateway.quota import can_chat, quota_left
+from .gateway.quota import can_chat, quota_left, today_kst
 from .llm.base import TurnGenerator
 from .llm.demo import DemoGenerator
+from .memory.notes import remove_memory_note, upsert_memory_note
 from .orchestration.orchestrator import Orchestrator, TurnResult
-from .schemas import Domain, RouteDecision
+from .prefill.engine import build_prefill
+from .schemas import Domain, MemoryNote, MemoryNoteDraft, PrefillPayload, RouteDecision, ToolName
 from .schemas import (
     CharacterPublic, ChatRequest, ChatResponse, Notification, SessionMessage, SessionView, Subscription,
     TriggerEvent,
@@ -39,10 +41,30 @@ if not _app_log.handlers:
     _app_log.setLevel(logging.INFO)
 
 FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
-QUOTA_MESSAGE = "오늘 체험 대화를 다 썼어요. 친구에게 공유하면 2회 더 대화할 수 있어요."
+QUOTA_MESSAGE = "오늘 무료 대화 횟수를 모두 썼어요. 내일 자정(KST)에 다시 충전되거나, 친구에게 공유하면 추가 대화할 수 있어요."
 
 
 def build_generator(settings: Settings) -> TurnGenerator:
+    if settings.resolved_provider == "baze":
+        from .llm.baze import BazeGenerator
+        return BazeGenerator(
+            settings.baze_api_key,
+            settings.baze_models,
+            settings.llm_timeout_sec,
+            base_url=settings.baze_base_url,
+            classify_models=settings.baze_classify_models,
+            reasoning_effort=settings.baze_reasoning_effort,
+        )
+    if settings.resolved_provider == "solar":
+        from .llm.solar import SolarGenerator
+        return SolarGenerator(
+            settings.upstage_api_key,
+            settings.solar_model,
+            settings.llm_timeout_sec,
+            base_url=settings.solar_base_url,
+            classify_model=settings.solar_classify_model,
+            reasoning_effort=settings.solar_reasoning_effort,
+        )
     if settings.resolved_provider == "gemini":
         from .llm.gemini import GeminiGenerator
         return GeminiGenerator(settings.gemini_api_key, settings.gemini_model, settings.llm_timeout_sec,
@@ -84,6 +106,7 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
                            daily_mate=state.daily_mate,  # type: ignore[arg-type]
                            active_character=state.active_character,  # type: ignore[arg-type]
                            return_stack=list(state.return_stack), checklist=state.checklist,
+                           memory_notes=list(state.memory_notes), memory_limit=settings.memory_max_notes,
                            chemi=state.chemi, quota_left=quota_left(state, settings))
 
     def to_response(state: SessionState, r: TurnResult) -> ChatResponse:
@@ -95,6 +118,7 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
             return_to=r.return_to,  # type: ignore[arg-type]
             route=r.route, guardrail_notes=r.notes, quota_left=quota_left(state, settings), engine=r.engine,
             notification=r.notification,
+            memory_saved=r.memory_saved, knowledge_refs=r.knowledge_refs,
         )
 
     def open_session(req: ChatRequest) -> SessionState:
@@ -179,13 +203,58 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
 
     @app.post("/api/sessions/{session_id}/reset-context", response_model=SessionView)
     async def reset_context(session_id: str, clear: bool = False) -> SessionView:
-        """'새 대화': AI 맥락을 끊는다. clear=true 면 이전 대화 기록도 지운다 (메이트·과업 보드·케미 유지)."""
+        """'새 대화': AI 맥락을 끊는다. clear=true 면 이전 대화 기록도 지운다 (메이트·과업 보드·기억 노트·케미 유지)."""
         state = store.get(session_id)
         if not state:
             raise HTTPException(status_code=404, detail="세션 없음")
         state.reset_context(clear=clear)
         store.save(state)
         return view(state)
+
+    # ---------- L5 보이는 기억 노트 (상한 저장 · 개별 삭제 · 물리적 단절) ----------
+
+    @app.get("/api/sessions/{session_id}/memory", response_model=list[MemoryNote])
+    async def list_memory(session_id: str) -> list[MemoryNote]:
+        return must_get(session_id).memory_notes
+
+    @app.post("/api/sessions/{session_id}/memory", response_model=MemoryNote)
+    async def add_memory(session_id: str, draft: MemoryNoteDraft) -> MemoryNote:
+        state = must_get(session_id)
+        saved = upsert_memory_note(
+            state.memory_notes,
+            draft,
+            source_character=state.active_character,  # type: ignore[arg-type]
+            turn=state.turns_used,
+            max_notes=settings.memory_max_notes,
+        )
+        if saved is None:
+            raise HTTPException(status_code=422, detail="민감한 개인정보가 포함되어 기억 노트에 저장할 수 없어요.")
+        store.save(state)
+        return saved
+
+    @app.delete("/api/sessions/{session_id}/memory/{note_id}")
+    async def delete_memory_one(session_id: str, note_id: str) -> dict:
+        state = must_get(session_id)
+        removed = remove_memory_note(state.memory_notes, note_id)
+        store.save(state)
+        return {"removed": removed}
+
+    @app.delete("/api/sessions/{session_id}/memory")
+    async def clear_memory(session_id: str) -> dict:
+        state = must_get(session_id)
+        removed = remove_memory_note(state.memory_notes, None)
+        store.save(state)
+        return {"removed": removed}
+
+    # ---------- L6 목 데이터 + 기억 노트 기반 Pre-fill 조회 ----------
+
+    @app.get("/api/sessions/{session_id}/prefill/{tool_name}", response_model=PrefillPayload)
+    async def get_prefill(session_id: str, tool_name: ToolName) -> PrefillPayload:
+        state = must_get(session_id)
+        payload = build_prefill(tool_name, memory_notes=state.memory_notes)
+        if payload is None:
+            raise HTTPException(status_code=404, detail="지원하지 않는 사전 입력 도구")
+        return payload
 
     # ---------- 트리거 레이어 ----------
     triggers = orchestrator.triggers
@@ -274,7 +343,7 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
         state = store.get(session_id)
         if not state:
             raise HTTPException(status_code=404, detail="세션 없음")
-        state.shares += 1
+        state.record_share(today_kst())
         store.save(state)
         return view(state)
 
