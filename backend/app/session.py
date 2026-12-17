@@ -59,12 +59,19 @@ class SessionState:
     return_stack: list[str] = field(default_factory=list)
     turns_used: int = 0
     shares: int = 0
-    # 일일(KST) 무료 토큰 제어용 카운터 (날짜가 바뀌면 자동 초기화)
+    # 일일(KST) 무료 에너지 제어용 카운터 (날짜가 바뀌면 자동 초기화)
     quota_date: str = ""
     daily_tokens_used: int = 0
     daily_shares: int = 0
-    # 현재 진행 중인 전문 과업 내 누적 본론 턴 수 (첫 턴 vs 후속 턴 차등 토큰용)
+    # 현재 진행 중인 전문 과업 내 누적 본론 턴 수 (첫 턴 vs 후속 턴 차등 소모용)
     task_turns: int = 0
+    # iM뱅크 주거래·상품 이용 우대(목업: 일일 메이트 에너지 2배) & 꾸미기 상점 상태
+    im_perk_active: bool = False
+    shop_bonus_points: int = 0
+    shop_spent_points: int = 0
+    owned_items: list[str] = field(default_factory=list)
+    equipped_theme: str = ""
+    equipped_costume: str = ""
     # 트리거 레이어: 대화 중 동의한 구독, 발생한 알림, 아직 답하지 않은 구독 제안, 거절한 구독 종류
     subscriptions: list[Subscription] = field(default_factory=list)
     notifications: list[Notification] = field(default_factory=list)
@@ -150,6 +157,12 @@ class SessionState:
             "daily_tokens_used": self.daily_tokens_used,
             "daily_shares": self.daily_shares,
             "task_turns": self.task_turns,
+            "im_perk_active": self.im_perk_active,
+            "shop_bonus_points": self.shop_bonus_points,
+            "shop_spent_points": self.shop_spent_points,
+            "owned_items": self.owned_items,
+            "equipped_theme": self.equipped_theme,
+            "equipped_costume": self.equipped_costume,
             "subscriptions": [s.model_dump() for s in self.subscriptions],
             "notifications": [n.model_dump() for n in self.notifications[-50:]],
             "pending_subscription": self.pending_subscription.model_dump() if self.pending_subscription else None,
@@ -180,6 +193,12 @@ class SessionState:
             daily_tokens_used=int(d.get("daily_tokens_used", 0)),
             daily_shares=int(d.get("daily_shares", 0)),
             task_turns=int(d.get("task_turns", 0)),
+            im_perk_active=bool(d.get("im_perk_active", False)),
+            shop_bonus_points=int(d.get("shop_bonus_points", 0)),
+            shop_spent_points=int(d.get("shop_spent_points", 0)),
+            owned_items=list(d.get("owned_items", [])),
+            equipped_theme=str(d.get("equipped_theme", "")),
+            equipped_costume=str(d.get("equipped_costume", "")),
             subscriptions=[Subscription.model_validate(s) for s in d.get("subscriptions", [])],
             notifications=[Notification.model_validate(n) for n in d.get("notifications", [])],
             pending_subscription=(SubscriptionOffer.model_validate(d["pending_subscription"])

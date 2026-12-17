@@ -89,9 +89,9 @@ class Settings:
     # L5 보이는 기억 노트: 최대 슬롯 상한 (초과 시 가장 오래된 항목 교체)
     memory_max_notes: int = 12
 
-    # 일일(KST) 무료 토큰 한도 (과업 1건 약 100토큰 기준 · 하루 약 6개 과업 = 600토큰, 자정 초기화)
+    # 일일(KST) 무료 메이트 에너지 한도 (기본 800 ≈ 과업 7~8건, iM 주거래 우대 시 2배, 자정 초기화)
     quota_enabled: bool = True
-    quota_daily_tokens: int = 600
+    quota_daily_tokens: int = 800
     quota_share_tokens: int = 200
 
     cors_origins: list[str] = field(default_factory=lambda: ["http://localhost:5173"])
@@ -142,7 +142,7 @@ class Settings:
             session_ttl_days=int(e.get("SESSION_TTL_DAYS", "30")),
             memory_max_notes=int(e.get("MEMORY_MAX_NOTES", "12")),
             quota_enabled=_bool("QUOTA_ENABLED", True),
-            quota_daily_tokens=int(e.get("QUOTA_DAILY_TOKENS", "600")),
+            quota_daily_tokens=int(e.get("QUOTA_DAILY_TOKENS", "800")),
             quota_share_tokens=int(e.get("QUOTA_SHARE_TOKENS", "200")),
             cors_origins=[o.strip() for o in e.get("CORS_ORIGINS", "http://localhost:5173").split(",") if o.strip()],
         )

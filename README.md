@@ -45,12 +45,14 @@ iM뱅크 2030 대상 캐릭터 금융 메이트. 사용자가 고른 1명이 **�
 - 매 턴 `retriever.py`가 현재 도메인·발화·기억노트 키를 매칭해 핵심 카드 **1~2장**을 고르고, 타 영역으로 연결된 카드의 1-hop 협업 힌트(`타 영역 연계 참고`)를 함께 프롬프트에 주입한다. 순수 수다(`smalltalk`)에는 붙이지 않고 금융 용어 질문(`term_explain`)일 때만 근거 카드를 찾는다.
 - 추후 수백 건의 상품 약관 PDF로 확장할 때는 `retrieve_knowledge()` 내부만 임베딩 검색(예: BAZE `gemini-embedding-2` + Vector DB)으로 교체하면 된다.
 
-## 일일 과업 보호형 무료 토큰 한도 (KST 자정 초기화)
+## 일일 메이트 에너지 · iM 주거래 우대 · 꾸미기 상점
 
-- 단순 대화 횟수가 아니라 작업 무게와 과업 진행 단계별 모의 토큰으로 점진 차감한다 (`backend/app/gateway/quota.py`, 기본 `QUOTA_DAILY_TOKENS=600`, 멀티턴 과업 약 5~6건 분량).
-  - 긴급 사기 대응·전환 인사 `0` / 일상 수다 `10` / 용어 통역·전문 제안·알림 실행 `15` / 생활 금융 `25~40` / 전문 과업 첫 상담 `45~60` / **과업 진행 중 후속 턴 `20~30`씩 점진 차감** / 사전 입력 실행 확인 `+10` (`POST /api/sessions/{id}/prefill/confirm`)
-- **과업 진행 중 무중단 보장:** 전문 상담 진행 중(`mode=specialist`), 제안 수락·거절, 알림 1탭 마무리, 사기 피해 긴급 대응 중에는 토큰이 0에 도달해도 대화를 중간에 끊지 않고(`task_grace=true`) 과업을 마친 뒤 새 대화부터 제한한다.
-- 친구 공유 보상 API(`POST /api/sessions/{id}/share`, `QUOTA_SHARE_TOKENS=200`)는 유지되며, 대화창 상단에 실시간 토큰 게이지(`오늘 토큰 사용량 / 600` + 직전 작업 차감량)가 표시된다.
+- 고객 화면에는 '토큰' 같은 기술 용어를 노출하지 않고 **'오늘 메이트 에너지'(여유 / 보통 / 거의 다 썼어요 / 과업 마무리 보장 중)** 게이지로 표현한다.
+- 내부 가중치 기준 기본 **하루 `800`(과업 약 7~8건)**이며 KST 자정마다 자동 충전된다 (`backend/app/gateway/quota.py`).
+  - 긴급 사기 대응·전환 인사 `0` / 일상 수다 `10` / 용어 통역·전문 제안·알림 실행 `15` / 생활 금융 `25~40` / 전문 과업 첫 상담 `45~60` / **과업 진행 중 후속 턴 `20~30`씩 점진 차감** / 사전 입력 실행 확인 `+10`
+- **과업 진행 중 무중단 보장:** 전문 상담 진행 중(`mode=specialist`), 제안 응답, 알림 마무리, 사기 피해 긴급 대응 중에는 에너지가 0이 되어도 끊지 않고(`task_grace=true`) 과업을 끝까지 마칠 수 있다.
+- **iM 주거래 우대 (`POST /api/sessions/{id}/perk/toggle`, 목업):** 모임통장·비상금박스·마이태그 등 iM뱅크 기존 기능 이용 고객은 **일일 메이트 에너지 2배 우대** 혜택을 시연할 수 있다.
+- **메이트 꾸미기 상점 (`backend/app/shop.py`, 혜택 탭):** 현금 결제 없이 대화 케미·iM 기능 체험·친구 초대(`+100P`)로 모은 **민트 포인트**로 **채팅방 테마 3종(실제 배경·말풍선 즉시 반영), 캐릭터 코스튬 배지 2종(친구 초대 한정 포함), 커피 에너지 회복**을 구매·착용할 수 있다.
 
 ## 사전 입력(Pre-fill) 흐름 (L6 목 데이터 + 기억 노트)
 
@@ -141,7 +143,8 @@ uvicorn app.main:app --reload --port 8000
 | GET | `/api/sessions/{id}/prefill/{tool_name}` | 목 계좌 + 기억 노트 기반 Pre-fill 초안 조회 |
 | GET / POST / DELETE | `/api/sessions/{id}/subscriptions` | 트리거 알림 구독 조회·수락(`/accept`)·거절(`/decline`)·해지 |
 | GET / POST | `/api/sessions/{id}/notifications` | 발생한 알림 조회·열기(`/{nid}/open`) 및 시연 상황 발생(`/simulate/{event_id}`) |
-| POST | `/api/sessions/{id}/share` | 공유 보상 (맛보기 웹 대화 +2회) |
+| GET / POST | `/api/sessions/{id}/shop` | 메이트 꾸미기 상점 조회 · 아이템 구매/착용(`/{item_id}`) · iM 주거래 우대 토글(`/perk/toggle`) |
+| POST | `/api/sessions/{id}/share` | 친구 초대 보상 (`+100P` · 한정 코스튬 해금 · 에너지 보너스) |
 
 요청 필드(`/api/chat`, `/api/chat/stream`):
 
@@ -166,6 +169,7 @@ backend/
 │   ├── check_llm.py            # Solar / Gemini 실연결 점검 스크립트
 │   ├── schemas.py              # 영역(Domain), MateTurn, MemoryNote, Prefill, 요청/응답
 │   ├── session.py              # L5 세션 상태 + SQLite/메모리 저장소
+│   ├── shop.py                 # 메이트 꾸미기 상점 카탈로그·민트 포인트 (목업)
 │   ├── characters/
 │   │   ├── registry.py         # YAML 로더, 조사(이/가·랑/이랑) 처리
 │   │   └── data/*.yaml         # 캐릭터별 페르소나·영역·스티커·제안/전환 대사·대표 과업

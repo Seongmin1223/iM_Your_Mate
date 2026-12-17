@@ -354,6 +354,35 @@ def test_task_in_progress_never_cuts_off_at_zero_tokens():
     assert r6.status_code == 200 and r6.json()["active_character"] == "kkeokjeong" and r6.json()["token_cost"] == 0
 
 
+def test_mate_shop_theme_costume_invite_and_im_perk(client):
+    r1 = client.post("/api/chat", json={"daily_mate": "woody", "message": "안녕"}).json()
+    sid = r1["session_id"]
+    # 기본 일일 에너지 한도 800 확인
+    assert r1["quota_limit"] == 800
+
+    # 상점 조회: 기본 웰컴 포인트 100P 이상 보유
+    shop = client.get(f"/api/sessions/{sid}/shop").json()
+    assert shop["points"] >= 100 and len(shop["items"]) == 6
+
+    # 채팅방 테마 구매 및 즉시 장착 (80P)
+    bought = client.post(f"/api/sessions/{sid}/shop/theme_mint_night").json()
+    assert bought["equipped_theme"] == "theme_mint_night" and bought["points"] == shop["points"] - 80
+
+    # 친구 초대 전용 코스튬은 초대 전 구매 불가(400) → /share 후 무료 해금·장착 성공
+    assert client.post(f"/api/sessions/{sid}/shop/costume_woody_camping").status_code == 400
+    client.post(f"/api/sessions/{sid}/share")
+    unlocked = client.post(f"/api/sessions/{sid}/shop/costume_woody_camping").json()
+    assert unlocked["equipped_costume"] == "costume_woody_camping"
+
+    # iM 주거래 우대 토글 시 일일 메이트 에너지 2배(800 → 1600 + 공유보너스 200 = 1800)
+    perked = client.post(f"/api/sessions/{sid}/perk/toggle").json()
+    assert perked["im_perk_active"] is True and perked["quota_limit"] == 1800
+
+    # 커피 선물로 에너지 회복 (60P)
+    restored = client.post(f"/api/sessions/{sid}/shop/perk_energy_coffee").json()
+    assert restored["quota_left"] == restored["quota_limit"]
+
+
 def test_prompt_injects_knowledge_and_memory_notes():
     reg = load_registry()
     cards = retrieve_knowledge(Domain.CREDIT, "DSR 알려줘")

@@ -33,6 +33,7 @@ from .schemas import (
     TriggerEvent,
 )
 from .session import MemorySessionStore, SessionState, SessionStore, SqliteSessionStore
+from .shop import ITEMS_BY_ID, PREFILL_POINTS, SHOP_ITEMS, total_points
 
 # 콘솔에서 LLM 호출 시간·실패 이유를 볼 수 있게 app 로거 출력
 _app_log = logging.getLogger("app")
@@ -43,7 +44,7 @@ if not _app_log.handlers:
     _app_log.setLevel(logging.INFO)
 
 FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
-QUOTA_MESSAGE = "오늘 무료 토큰을 모두 사용했어요. 내일 자정(KST)에 다시 충전되거나, 친구에게 공유하면 추가 토큰을 받을 수 있어요."
+QUOTA_MESSAGE = "오늘 메이트가 열심히 일해서 잠깐 쉬고 있어요. 내일 다시 충전되며, 혜택 탭에서 iM 주거래 우대나 커피 선물로 바로 회복할 수 있어요."
 
 
 def build_generator(settings: Settings) -> TurnGenerator:
@@ -268,12 +269,13 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
 
     @app.post("/api/sessions/{session_id}/prefill/confirm")
     async def confirm_prefill(session_id: str) -> dict:
-        """사전 입력 확인 시트 실행(목업) 시 소량 모의 토큰(+10)을 점진 차감한다."""
+        """사전 입력 확인 시트 실행(목업) 시 소량 에너지(+10) 점진 차감 + iM 기능 이용 포인트 적립."""
         state = must_get(session_id)
         today = today_kst()
         before_left = quota_left(state, settings, today=today)
         state.sync_quota_day(today)
         state.daily_tokens_used += PREFILL_CONFIRM_TOKENS
+        state.shop_bonus_points += PREFILL_POINTS
         store.save(state)
         after_left = quota_left(state, settings, today=today)
         return {
@@ -282,6 +284,92 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
             "token_cost": PREFILL_CONFIRM_TOKENS,
             "token_label": PREFILL_CONFIRM_LABEL,
             "task_grace": bool(after_left == 0 and (before_left == 0 or state.mode == "specialist")),
+            "points": total_points(state.chemi, state.shares, state.shop_bonus_points, state.shop_spent_points),
+        }
+
+    # ---------- 메이트 꾸미기 상점 & iM뱅크 기존 기능 우대 (목업) ----------
+
+    def shop_view(state: SessionState) -> dict:
+        pts = total_points(state.chemi, state.shares, state.shop_bonus_points, state.shop_spent_points)
+        items = []
+        for it in SHOP_ITEMS:
+            owned = it.id in state.owned_items
+            unlocked = owned or (it.invite_required > 0 and state.shares >= it.invite_required)
+            equipped = (
+                (it.kind == "theme" and state.equipped_theme == it.id)
+                or (it.kind == "costume" and state.equipped_costume == it.id)
+            )
+            items.append({
+                "id": it.id, "kind": it.kind, "name": it.name, "desc": it.desc,
+                "price": it.price, "badge": it.badge, "theme_class": it.theme_class,
+                "invite_required": it.invite_required, "energy_restore": it.energy_restore,
+                "owned": unlocked, "equipped": equipped,
+            })
+        return {
+            "points": pts,
+            "shares": state.shares,
+            "im_perk_active": state.im_perk_active,
+            "equipped_theme": state.equipped_theme,
+            "equipped_costume": state.equipped_costume,
+            "quota_left": quota_left(state, settings),
+            "quota_limit": quota_limit(state, settings),
+            "items": items,
+        }
+
+    @app.get("/api/sessions/{session_id}/shop")
+    async def get_shop(session_id: str) -> dict:
+        return shop_view(must_get(session_id))
+
+    @app.post("/api/sessions/{session_id}/shop/{item_id}")
+    async def use_shop_item(session_id: str, item_id: str) -> dict:
+        """아이템 구매·착용 또는 에너지 회복(커피) 사용."""
+        state = must_get(session_id)
+        it = ITEMS_BY_ID.get(item_id)
+        if not it:
+            raise HTTPException(status_code=404, detail="없는 상점 아이템")
+
+        pts = total_points(state.chemi, state.shares, state.shop_bonus_points, state.shop_spent_points)
+
+        if it.kind == "energy":
+            if pts < it.price:
+                raise HTTPException(status_code=400, detail=f"민트 포인트가 부족해요 ({pts}P / 필요 {it.price}P)")
+            state.shop_spent_points += it.price
+            state.sync_quota_day(today_kst())
+            state.daily_tokens_used = max(0, state.daily_tokens_used - it.energy_restore)
+            store.save(state)
+            return {**shop_view(state), "message": f"☕ {it.name} 선물 완료! 메이트 에너지가 회복됐어요."}
+
+        already = it.id in state.owned_items or (it.invite_required > 0 and state.shares >= it.invite_required)
+        if not already:
+            if it.invite_required > 0 and state.shares < it.invite_required:
+                raise HTTPException(status_code=400, detail=f"친구 {it.invite_required}명 초대 후 해금되는 한정 아이템이에요.")
+            if pts < it.price:
+                raise HTTPException(status_code=400, detail=f"민트 포인트가 부족해요 ({pts}P / 필요 {it.price}P)")
+            state.shop_spent_points += it.price
+            state.owned_items.append(it.id)
+        elif it.id not in state.owned_items:
+            state.owned_items.append(it.id)
+
+        # 보유 아이템 클릭 시 착용/해제 토글
+        if it.kind == "theme":
+            state.equipped_theme = "" if state.equipped_theme == it.id else it.id
+            msg = f"🎨 '{it.name}' 적용했어요!" if state.equipped_theme else "기본 채팅방 테마로 돌아왔어요."
+        else:
+            state.equipped_costume = "" if state.equipped_costume == it.id else it.id
+            msg = f"✨ '{it.name}' 착용했어요!" if state.equipped_costume else "기본 복장으로 돌아왔어요."
+        store.save(state)
+        return {**shop_view(state), "message": msg}
+
+    @app.post("/api/sessions/{session_id}/perk/toggle")
+    async def toggle_im_perk(session_id: str) -> dict:
+        """시연용: iM뱅크 기존 상품·기능 이용 우대(모임통장·비상금박스·마이태그 등) ON/OFF."""
+        state = must_get(session_id)
+        state.im_perk_active = not state.im_perk_active
+        store.save(state)
+        return {
+            **shop_view(state),
+            "message": ("🌟 iM 주거래 우대가 켜졌어요! 일일 메이트 에너지가 2배로 늘어나요."
+                        if state.im_perk_active else "iM 주거래 우대를 기본 상태로 돌렸어요."),
         }
 
     # ---------- 트리거 레이어 ----------

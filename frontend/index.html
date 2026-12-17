@@ -106,13 +106,28 @@
     </section>
 
     <section id="screen-benefits" class="screen sub-page hidden">
-      <header class="subbar plain"><h1>혜택</h1></header>
+      <header class="subbar plain"><h1>혜택 · 꾸미기 상점</h1></header>
       <div class="sub-body">
+        <div class="panel flat shop-head">
+          <div class="panel-head">
+            <h2>내 민트 포인트</h2>
+            <span id="shop-points" class="cap-badge">100P</span>
+          </div>
+          <p class="mem-sub">메이트와 대화·iM뱅크 기능 체험·친구 초대로 모아 채팅방과 메이트를 꾸며요.</p>
+          <div class="shop-perks">
+            <button class="btn ghost" id="perk-toggle">🌟 iM 주거래 우대 체험 (에너지 2배)</button>
+            <button class="btn primary" id="invite-btn">🔗 친구 초대 (+100P · 한정 코스튬)</button>
+          </div>
+        </div>
+        <div class="panel flat">
+          <div class="panel-head"><h2>메이트 꾸미기 상점</h2></div>
+          <div id="shop-list" class="shop-list"></div>
+        </div>
         <div class="panel flat">
           <div class="panel-head"><h2>메이트 케미</h2></div>
           <div id="chemi-list" class="chemi-list"></div>
         </div>
-        <p class="demo-note">메이트와 대화할수록 케미가 쌓여요.</p>
+        <p class="demo-note">현금 결제 없이 대화·iM뱅크 이용·친구 초대 포인트로 꾸미는 목업 상점이에요.</p>
       </div>
     </section>
 
@@ -196,7 +211,7 @@
         </nav>
         <div id="token-meter" class="token-meter hidden">
           <div class="tm-top">
-            <span id="tm-label">오늘 사용 토큰 0 / 600</span>
+            <span id="tm-label">오늘 메이트 에너지 · 여유</span>
             <span id="tm-delta" class="tm-delta"></span>
           </div>
           <div class="tm-track"><i id="tm-fill"></i></div>

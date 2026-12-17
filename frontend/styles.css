@@ -326,3 +326,25 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .prefill-actions { display: flex; gap: 8px; }
 .prefill-actions .btn.primary { flex: 2; }
 .prefill-actions .btn.ghost { flex: 1; }
+
+/* ================= 메이트 꾸미기 상점 & 채팅방 테마 ================= */
+.shop-perks { display: flex; flex-direction: column; gap: 7px; margin-top: 8px; }
+.shop-perks .btn { width: 100%; font-size: 13px; padding: 10px 12px; }
+.shop-perks .perk-on { background: var(--mint-soft); color: var(--mint-deep); border: 1.5px solid var(--mint); }
+.shop-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.shop-item { display: flex; align-items: center; gap: 10px; border: 1.5px solid var(--line); border-radius: 14px; padding: 11px 12px; background: #fff; }
+.shop-item.on { border-color: var(--mint); background: #f4fcf9; }
+.shop-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.shop-row-head { display: flex; align-items: center; gap: 6px; font-size: 13.5px; }
+.shop-desc { font-size: 12px; color: var(--muted); line-height: 1.35; }
+.shop-btn { flex-shrink: 0; border-radius: 99px; padding: 6px 11px; font-size: 12px; font-weight: 700; background: var(--pill); color: var(--ink); }
+.shop-btn.on { background: var(--mint); color: #fff; }
+
+/* 상점 장착 채팅방 테마 */
+.chat.theme-mint-night .messages { background: #e8f5f2; }
+.chat.theme-mint-night .row.me .bubble { background: #13796a; }
+.chat.theme-warm-cream .messages { background: #faf6ee; }
+.chat.theme-warm-cream .bubble { background: #fffdf8; }
+.chat.theme-warm-cream .row.me .bubble { background: #1e8f7e; }
+.chat.theme-hanji .messages { background: #f2efe9; }
+.chat.theme-hanji .row.me .bubble { background: #264a46; }

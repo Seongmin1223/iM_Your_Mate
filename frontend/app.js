@@ -18,7 +18,8 @@ const TOOL = {
 
 const S = { chars: {}, order: [], session: null, daily: null, active: null, mode: "daily", busy: false, engine: "",
             afterStart: null, notifs: [], subs: [], events: [], memory: [], memoryLimit: 12, prefillDone: null,
-            quotaLeft: null, quotaLimit: null, lastTokenCost: 0, lastTokenLabel: "", taskGrace: false };
+            quotaLeft: null, quotaLimit: null, lastTokenCost: 0, lastTokenLabel: "", taskGrace: false,
+            shop: null, equippedThemeClass: "", equippedCostumeBadge: "" };
 const ACTION_LABEL = { proceed: "바로 진행", later: "나중에", stop: "그만 알려줘" };
 const MEMORY_CAT = {
   profile: "기본정보", housing: "주거·고정비", goal: "저축·목표",
@@ -108,6 +109,8 @@ function bindAppShell() {
   $("#memory-clear").onclick = clearMemoryAll;
   $("#memory-clear-all").onclick = clearMemoryAll;
   $("#prefill-confirm").onclick = confirmPrefill;
+  $("#perk-toggle").onclick = toggleImPerk;
+  $("#invite-btn").onclick = inviteFriend;
   $("#push").onclick = () => { const id = $("#push").dataset.id; hidePush(); if (id) openNotification(id); };
   document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => $(`#${b.dataset.close}`).classList.add("hidden")));
   ["#notif-sheet", "#demo-sheet", "#prefill-sheet"].forEach((s) => ($(s).onclick = (e) => { if (e.target === $(s)) $(s).classList.add("hidden"); }));
@@ -136,7 +139,7 @@ function switchScreen(name) {
   ["home", "products", "benefits", "all"].forEach((n) => $(`#screen-${n}`).classList.toggle("hidden", n !== name));
   document.querySelectorAll(".tb").forEach((b) => b.classList.toggle("on", b.dataset.screen === name));
   $("#phone").classList.toggle("white-top", name !== "home");
-  if (name === "benefits") renderChemi();
+  if (name === "benefits") { renderChemi(); refreshShop(); }
   if (name === "all") { refreshTriggers(); refreshMemory(); }
 }
 
@@ -218,6 +221,7 @@ async function restore() {
     Object.assign(S, { session: v.session_id, daily: v.daily_mate, active: v.active_character, mode: v.mode,
                        quotaLeft: v.quota_left, quotaLimit: v.quota_limit });
     renderQuota();
+    refreshShop();
     msgs.forEach((m) => (m.role === "user" ? userBubble(m.text)
       : m.role === "divider" ? divider() : mateMessage(m.character, "", [m.text], null)));
     system("이전 대화를 이어서 불러왔어요");
@@ -591,7 +595,7 @@ function setChips(items) {
 function updateHeader() {
   const c = S.chars[S.active];
   $("#top-avatar").src = AVATAR(c.id);
-  $("#top-name").textContent = c.name;
+  $("#top-name").textContent = S.equippedCostumeBadge ? `${c.name} · ${S.equippedCostumeBadge}` : c.name;
   $("#top-sub").textContent = S.mode === "specialist" ? `전문 ${c.area} · ${c.area_name}` : `내 일상 메이트 · ${c.tone}`;
   $("#back-daily").classList.toggle("hidden", S.mode !== "specialist");
   if (S.mode === "specialist") $("#back-daily").textContent = `전문 ${c.area} · ${c.area_name} 상담 중  ·  일상 대화로 돌아가기 ›`;
@@ -606,19 +610,111 @@ function renderQuota() {
     bar.classList.add("hidden");
     return;
   }
-  const used = Math.max(0, S.quotaLimit - S.quotaLeft);
-  const pct = Math.min(100, Math.round((used / S.quotaLimit) * 100));
-  $("#tm-label").textContent = S.taskGrace
-    ? `과업 마무리 보장 중 · ${used} / ${S.quotaLimit} 토큰`
-    : `오늘 토큰 ${used} / ${S.quotaLimit} (남음 ${S.quotaLeft})`;
-  $("#tm-delta").textContent = S.lastTokenLabel
-    ? (S.lastTokenCost > 0 ? `+${S.lastTokenCost} · ${S.lastTokenLabel}` : S.lastTokenLabel)
-    : "하루 약 6개 과업";
-  $("#tm-fill").style.width = `${pct}%`;
-  bar.classList.toggle("warn", pct >= 75 && pct < 100);
-  bar.classList.toggle("full", pct >= 100);
+  const remainPct = Math.max(0, Math.min(100, Math.round((S.quotaLeft / S.quotaLimit) * 100)));
+  const stateTxt = S.taskGrace ? "과업 마무리 보장 중"
+    : remainPct >= 60 ? "여유"
+    : remainPct >= 25 ? "보통"
+    : remainPct > 0 ? "거의 다 썼어요"
+    : "잠시 쉬는 중";
+  $("#tm-label").textContent = `오늘 메이트 에너지 · ${stateTxt} (${remainPct}%)`;
+  $("#tm-delta").textContent = S.shop?.im_perk_active
+    ? "🌟 iM 주거래 우대 2×"
+    : (S.lastTokenLabel || "혜택 탭에서 꾸미기·우대");
+  $("#tm-fill").style.width = `${remainPct}%`;
+  bar.classList.toggle("warn", remainPct > 0 && remainPct < 30);
+  bar.classList.toggle("full", remainPct === 0);
   bar.classList.toggle("grace", S.taskGrace);
   bar.classList.remove("hidden");
+}
+
+function applyShopVisuals() {
+  const chat = $("#screen-chat");
+  if (!chat) return;
+  chat.classList.remove("theme-mint-night", "theme-warm-cream", "theme-hanji");
+  if (S.equippedThemeClass) chat.classList.add(S.equippedThemeClass);
+  if (S.active && S.chars[S.active]) updateHeader();
+}
+
+async function refreshShop() {
+  if (!S.session) {
+    renderShopEmpty();
+    return;
+  }
+  try {
+    const res = await fetch(`/api/sessions/${S.session}/shop`);
+    if (!res.ok) return;
+    applyShopData(await res.json());
+  } catch { /* 무시 */ }
+}
+
+function applyShopData(data) {
+  S.shop = data;
+  S.quotaLeft = data.quota_left;
+  S.quotaLimit = data.quota_limit;
+  const th = data.items.find((i) => i.id === data.equipped_theme);
+  const cs = data.items.find((i) => i.id === data.equipped_costume);
+  S.equippedThemeClass = th ? th.theme_class : "";
+  S.equippedCostumeBadge = cs ? cs.badge : "";
+  applyShopVisuals();
+  renderQuota();
+
+  $("#shop-points").textContent = `${data.points}P`;
+  $("#perk-toggle").textContent = data.im_perk_active
+    ? "🌟 iM 주거래 우대 적용 중 (에너지 2배)"
+    : "🌟 iM 주거래 우대 체험 (에너지 2배)";
+  $("#perk-toggle").classList.toggle("perk-on", data.im_perk_active);
+
+  const box = $("#shop-list");
+  box.innerHTML = "";
+  data.items.forEach((it) => {
+    const row = el("div", `shop-item${it.equipped ? " on" : ""}`);
+    const info = el("div", "shop-info");
+    const head = el("div", "shop-row-head");
+    head.append(el("span", "mem-cat", it.badge), el("b", "", it.name));
+    info.append(head, el("span", "shop-desc", it.desc));
+    const btnLabel = it.kind === "energy" ? `${it.price}P 선물`
+      : it.equipped ? "착용 중"
+      : it.owned ? "착용하기"
+      : it.invite_required > 0 ? `친구 ${it.invite_required}명 초대`
+      : `${it.price}P 구매`;
+    const btn = el("button", `shop-btn${it.equipped ? " on" : ""}`, btnLabel);
+    btn.onclick = () => useShopItem(it.id);
+    row.append(info, btn);
+    box.appendChild(row);
+  });
+}
+
+function renderShopEmpty() {
+  const box = $("#shop-list");
+  if (!box) return;
+  box.innerHTML = "";
+  box.appendChild(el("div", "muted", "먼저 메이트와 대화를 시작하면 꾸미기 상점이 열려요."));
+}
+
+async function useShopItem(itemId) {
+  if (!S.session) { toast("먼저 메이트와 대화를 시작해 보세요"); return; }
+  const res = await fetch(`/api/sessions/${S.session}/shop/${itemId}`, { method: "POST" });
+  const data = await res.json();
+  if (!res.ok) { toast(data.detail || "적용하지 못했어요"); return; }
+  applyShopData(data);
+  if (data.message) toast(data.message);
+}
+
+async function toggleImPerk() {
+  if (!S.session) { toast("먼저 메이트와 대화를 시작해 보세요"); return; }
+  const res = await fetch(`/api/sessions/${S.session}/perk/toggle`, { method: "POST" });
+  if (!res.ok) return;
+  const data = await res.json();
+  applyShopData(data);
+  if (data.message) toast(data.message);
+}
+
+async function inviteFriend() {
+  if (!S.session) { toast("먼저 메이트와 대화를 시작해 보세요"); return; }
+  const res = await fetch(`/api/sessions/${S.session}/share`, { method: "POST" });
+  if (!res.ok) return;
+  toast("🎉 친구 초대 완료! +100P 적립 & 한정 코스튬이 해금됐어요");
+  await refreshShop();
 }
 
 function renderLounge(selector) {
