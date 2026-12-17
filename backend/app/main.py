@@ -33,7 +33,7 @@ from .schemas import (
     TriggerEvent,
 )
 from .session import MemorySessionStore, SessionState, SessionStore, SqliteSessionStore
-from .shop import ITEMS_BY_ID, SHOP_ITEMS, total_leaves
+from .shop import ITEMS_BY_ID, SHOP_ITEMS, is_free_unlocked, total_leaves
 
 # 콘솔에서 LLM 호출 시간·실패 이유를 볼 수 있게 app 로거 출력
 _app_log = logging.getLogger("app")
@@ -134,6 +134,7 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
             notification=r.notification,
             memory_saved=r.memory_saved, knowledge_refs=r.knowledge_refs,
             chemi_stage=stage_label,
+            newly_unlocked=r.newly_unlocked,
         )
 
     def open_session(req: ChatRequest) -> SessionState:
@@ -299,23 +300,51 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
         items = []
         for it in SHOP_ITEMS:
             owned = it.id in state.owned_items
-            unlocked = owned or (it.invite_required > 0 and state.shares >= it.invite_required)
-            equipped = (
-                (it.kind == "theme" and state.equipped_theme == it.id)
-                or (it.kind == "costume" and state.equipped_costume == it.id)
-            )
+            free_unlocked = is_free_unlocked(it, state.chemi, state.shares)
+            unlocked = owned or free_unlocked
+            if it.kind == "theme":
+                equipped = state.equipped_theme == it.id
+            elif it.kind == "costume":
+                equipped = (
+                    (it.character and state.equipped_costumes.get(it.character) == it.id)
+                    or state.equipped_costume == it.id
+                )
+            else:
+                equipped = False
+            chemi_cur = state.chemi.get(it.character, 0) if it.character else 0
             items.append({
                 "id": it.id, "kind": it.kind, "name": it.name, "desc": it.desc,
                 "price": it.price, "badge": it.badge, "theme_class": it.theme_class,
+                "character": it.character, "asset_key": it.asset_key,
+                "chemi_required": it.chemi_required, "chemi_current": chemi_cur,
+                "chemi_unlocked": bool(it.chemi_required > 0 and chemi_cur >= it.chemi_required),
                 "invite_required": it.invite_required, "energy_restore": it.energy_restore,
-                "owned": unlocked, "equipped": equipped,
+                "owned": unlocked, "equipped": bool(equipped),
             })
+        expr_unlocks = {}
+        for c in registry.all():
+            sc = state.chemi.get(c.id, 0)
+            lv, _, stage_lbl = chemi_stage_for(sc)
+            un = c.unlocked_stickers(sc)
+            lk = c.locked_stickers(sc)
+            expr_unlocks[c.id] = {
+                "level": lv,
+                "stage": stage_lbl,
+                "score": sc,
+                "unlocked_count": len(un),
+                "total_count": len(c.stickers),
+                "locked": [{"id": sid, "required_level": req_lv} for sid, req_lv in lk],
+            }
         return {
             "leaves": leaves,
             "shares": state.shares,
             "im_perk_active": state.im_perk_active,
+            "mascot_mode": state.mascot_mode,
             "equipped_theme": state.equipped_theme,
             "equipped_costume": state.equipped_costume,
+            "equipped_costumes": dict(state.equipped_costumes),
+            "chemi": dict(state.chemi),
+            "expression_unlocks": expr_unlocks,
             "quota_left": quota_left(state, settings),
             "quota_limit": quota_limit(state, settings),
             "items": items,
@@ -324,6 +353,18 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
     @app.get("/api/sessions/{session_id}/shop")
     async def get_shop(session_id: str) -> dict:
         return shop_view(must_get(session_id))
+
+    @app.post("/api/sessions/{session_id}/mascot/toggle")
+    async def toggle_mascot_mode(session_id: str) -> dict:
+        """원래 마스코트화 16종 ↔ 인간화 캐릭터 전환 (Lv.1~ 무료 토글)."""
+        state = must_get(session_id)
+        state.mascot_mode = not state.mascot_mode
+        store.save(state)
+        return {
+            **shop_view(state),
+            "message": ("🐾 원래 마스코트 모드가 켜졌어요! (단디새·똑디새·꿈나무 우디·SD 꺽정)"
+                        if state.mascot_mode else "🧑 인간화 메이트 모드로 돌아왔어요."),
+        }
 
     @app.post("/api/sessions/{session_id}/shop/{item_id}")
     async def use_shop_item(session_id: str, item_id: str) -> dict:
@@ -344,10 +385,15 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
             store.save(state)
             return {**shop_view(state), "message": f"☕ {it.name} 선물 완료! 메이트 에너지가 회복됐어요."}
 
-        already = it.id in state.owned_items or (it.invite_required > 0 and state.shares >= it.invite_required)
+        already = it.id in state.owned_items or is_free_unlocked(it, state.chemi, state.shares)
         if not already:
-            if it.invite_required > 0 and state.shares < it.invite_required:
-                raise HTTPException(status_code=400, detail=f"친구 {it.invite_required}명 초대 후 해금되는 한정 아이템이에요.")
+            if it.price == 0:
+                conds = []
+                if it.chemi_required > 0:
+                    conds.append(f"케미 {it.chemi_required}점")
+                if it.invite_required > 0:
+                    conds.append(f"친구 {it.invite_required}명 초대")
+                raise HTTPException(status_code=400, detail=f"{' 또는 '.join(conds)} 달성 시 무료 해금되는 아이템이에요.")
             if leaves < it.price:
                 raise HTTPException(status_code=400, detail=f"민트 잎이 부족해요 ({leaves}잎 / 필요 {it.price}잎)")
             state.shop_spent_points += it.price
@@ -355,13 +401,25 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
         elif it.id not in state.owned_items:
             state.owned_items.append(it.id)
 
-        # 보유 아이템 클릭 시 착용/해제 토글
+        # 보유 아이템 클릭 시 착용/해제 토글 (코스튬은 캐릭터별 독립 착용)
         if it.kind == "theme":
             state.equipped_theme = "" if state.equipped_theme == it.id else it.id
             msg = f"🎨 '{it.name}' 적용했어요!" if state.equipped_theme else "기본 채팅방 테마로 돌아왔어요."
         else:
-            state.equipped_costume = "" if state.equipped_costume == it.id else it.id
-            msg = f"✨ '{it.name}' 착용했어요!" if state.equipped_costume else "기본 복장으로 돌아왔어요."
+            if it.character:
+                cur = state.equipped_costumes.get(it.character, "")
+                if cur == it.id:
+                    state.equipped_costumes.pop(it.character, None)
+                    state.equipped_costume = next(iter(state.equipped_costumes.values()), "")
+                    msg = f"'{it.name}' 착용을 해제했어요."
+                else:
+                    state.equipped_costumes[it.character] = it.id
+                    state.equipped_costume = it.id
+                    state.mascot_mode = False  # 코스튬 입히면 인간화 코스튬이 바로 보이도록 전환
+                    msg = f"✨ '{it.name}' 입혀줬어요! 채팅창에서 바로 확인할 수 있어요."
+            else:
+                state.equipped_costume = "" if state.equipped_costume == it.id else it.id
+                msg = f"✨ '{it.name}' 착용했어요!" if state.equipped_costume else "기본 복장으로 돌아왔어요."
         store.save(state)
         return {**shop_view(state), "message": msg}
 

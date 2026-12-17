@@ -116,8 +116,10 @@
           <p class="mem-sub">대화·금융 학습·사기 스파링·친구 초대로 모아 채팅방과 메이트를 꾸며요.</p>
           <div class="shop-perks">
             <button class="btn ghost" id="perk-toggle">🌟 iM 주거래 우대 체험 (에너지 2배)</button>
-            <button class="btn primary" id="invite-btn">🔗 친구 초대 (+100잎 · 한정 코스튬)</button>
+            <button class="btn primary" id="invite-btn">🔗 친구 초대 (+100잎 · 잠옷 우디 해금)</button>
+            <button class="btn ghost" id="mascot-toggle">🐾 원래 마스코트 모드 켜기 (Lv.1~ 무료)</button>
           </div>
+          <p class="perk-note">※ iM 주거래 우대는 입출금·생활거래 기준이며 <b>대출·투자 상품 실행은 우대 대상에서 제외</b>돼요.</p>
         </div>
         <div class="panel flat">
           <div class="panel-head"><h2>메이트 꾸미기 상점</h2></div>
@@ -127,7 +129,7 @@
           <div class="panel-head"><h2>메이트 케미</h2></div>
           <div id="chemi-list" class="chemi-list"></div>
         </div>
-        <p class="demo-note">현금 충전·환전·외부 결제가 불가능한 앱 내 꾸미기 전용 비금전 리워드예요.<br>금융상품 가입·대출 실행에는 적립되지 않아요.</p>
+        <p class="demo-note">현금 충전·환전·외부 결제·확률 뽑기(가챠)가 없는 비금전 꾸미기 전용 리워드예요.<br>코스튬·표정은 대화 케미·민트 잎·친구 초대로만 해금되며 금융상품 가입·대출 실행에는 적립되지 않아요.</p>
       </div>
     </section>
 
@@ -219,6 +221,19 @@
         <button id="back-daily" class="specialist-bar hidden"></button>
 
         <div id="view-chat" class="view">
+          <div id="welcome-hero" class="welcome-hero hidden">
+            <div class="wh-stage">
+              <img id="wh-img" class="wh-img" alt="">
+              <span id="wh-badge" class="wh-badge">Lv.1 첫 만남</span>
+            </div>
+            <h2 id="wh-title" class="wh-title">안녕!</h2>
+            <p id="wh-sub" class="wh-sub"></p>
+            <div id="wh-meta" class="wh-meta"></div>
+            <div class="wh-actions">
+              <button type="button" id="wh-hello-btn" class="btn primary wh-btn">👋 안녕! 인사하고 시작하기</button>
+              <button type="button" id="wh-mascot-btn" class="btn ghost wh-btn-sub">🐾 마스코트 모드로 보기</button>
+            </div>
+          </div>
           <div id="messages" class="messages" aria-live="polite"></div>
           <div id="chips" class="chips"></div>
           <form id="composer" class="composer" autocomplete="off">

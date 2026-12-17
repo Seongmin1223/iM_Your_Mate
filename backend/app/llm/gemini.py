@@ -180,7 +180,7 @@ class GeminiGenerator:
     async def generate_turn(self, ctx: TurnContext) -> MateTurn:
         c = ctx.character
         raw = await self._call(build_system_prompt(ctx), build_history(ctx),
-                               turn_schema(list(c.stickers)), c.temperature, thinking=thinking_for(ctx))
+                               turn_schema(list(c.unlocked_stickers(ctx.chemi_score))), c.temperature, thinking=thinking_for(ctx))
         tc = raw.get("tool_call")
         if not tc or tc.get("name") in (None, "none"):
             raw["tool_call"] = None
@@ -189,7 +189,7 @@ class GeminiGenerator:
             raw["memory_note"] = None
         raw["reply_bubbles"] = [b for b in raw.get("reply_bubbles", []) if b.strip()][:2] or ["..."]
         raw["suggested_replies"] = raw.get("suggested_replies", [])[:3]
-        raw["chemi_delta"] = max(-2, min(3, int(raw.get("chemi_delta", 0))))
+        raw["chemi_delta"] = max(0, min(3, int(raw.get("chemi_delta", 0))))
         return MateTurn.model_validate(raw)
 
     async def generate_bridge(self, frm: Character, to: Character, user_text: str) -> BridgeLine:

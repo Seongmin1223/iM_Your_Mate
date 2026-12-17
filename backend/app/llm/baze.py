@@ -250,7 +250,7 @@ class BazeGenerator:
         raw = await self._call_chain(
             build_messages(ctx),
             "mate_turn",
-            turn_json_schema(list(c.stickers)),
+            turn_json_schema(list(c.unlocked_stickers(ctx.chemi_score))),
             c.temperature,
             # Tier 1 경량은 추론 없이 빠르게, Tier 2 전문 상담은 사고 토큰 여유(8192) 부여
             max_tokens=2048 if light else 8192,
@@ -267,7 +267,7 @@ class BazeGenerator:
             raw["memory_note"] = None
         raw["reply_bubbles"] = [str(b) for b in raw.get("reply_bubbles", []) if str(b).strip()][:2] or ["..."]
         raw["suggested_replies"] = [str(s) for s in raw.get("suggested_replies", []) if str(s).strip()][:3]
-        raw["chemi_delta"] = max(-2, min(3, int(raw.get("chemi_delta", 0))))
+        raw["chemi_delta"] = max(0, min(3, int(raw.get("chemi_delta", 0))))
         return MateTurn.model_validate(raw)
 
     async def generate_bridge(self, frm: Character, to: Character, user_text: str) -> BridgeLine:

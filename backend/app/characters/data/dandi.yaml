@@ -29,6 +29,9 @@ stickers:
   dandi_panic: 해외 원화결제(DCC)·손해 보는 결제 급제지
   dandi_proud: 잘 챙겼을 때·1탭 실행 완료 열정 엄지척
   dandi_suspect: 숨은 구독료·수상하게 비싼 조건을 돋보기로 의심
+  dandi_sleepy: 졸려·하품·월요병 등 나른한 일상 수다
+  dandi_hungry: 배고파·점메추·야식 고민 등 식사 수다
+  dandi_melt: 퇴근 간절·녹초·배터리 방전된 일상 공감
 default_sticker: dandi_happy
 bridge_sticker: dandi_proud
 

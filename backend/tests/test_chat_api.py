@@ -245,7 +245,7 @@ async def test_gemini_request_uses_structured_output():
     cfg = seen["body"]["generationConfig"]
     assert cfg["responseMimeType"] == "application/json"
     assert cfg["thinkingConfig"] == {"thinkingLevel": "low"} and "temperature" not in cfg   # 3.x 권고
-    assert set(cfg["responseSchema"]["properties"]["sticker_id"]["enum"]) == set(reg["dandi"].stickers)
+    assert set(cfg["responseSchema"]["properties"]["sticker_id"]["enum"]) == set(reg["dandi"].unlocked_stickers(0))
     assert "quick_transfer" in cfg["responseSchema"]["properties"]["tool_call"]["properties"]["name"]["enum"]
     assert "전문 역할" in seen["body"]["system_instruction"]["parts"][0]["text"]
     assert turn.sticker_id == "dandi_alert" and turn.tool_call is None

@@ -361,9 +361,11 @@ def test_mate_shop_theme_costume_invite_and_im_perk(client):
     # 기본 일일 에너지 한도 800 확인
     assert r1["quota_limit"] == 800
 
-    # 상점 조회: 기본 웰컴 민트 잎 100잎 이상 보유
+    # 상점 조회: 기본 웰컴 민트 잎 100잎 이상 보유 (테마 3 + 코스튬 4 + 커피 1 = 8종)
     shop = client.get(f"/api/sessions/{sid}/shop").json()
-    assert shop["leaves"] >= 100 and len(shop["items"]) == 6
+    assert shop["leaves"] >= 100 and len(shop["items"]) == 8
+    assert shop["mascot_mode"] is False
+    assert shop["expression_unlocks"]["woody"]["unlocked_count"] == 7  # Lv.1: sleepy·melt 2종 잠금
 
     # 금소법 준수: 사전 입력(금융거래) 확인은 민트 잎을 적립하지 않는다
     client.post(f"/api/sessions/{sid}/prefill/confirm")
@@ -373,19 +375,51 @@ def test_mate_shop_theme_costume_invite_and_im_perk(client):
     bought = client.post(f"/api/sessions/{sid}/shop/theme_mint_night").json()
     assert bought["equipped_theme"] == "theme_mint_night" and bought["leaves"] == shop["leaves"] - 80
 
-    # 친구 초대 전용 코스튬은 초대 전 교환 불가(400) → /share 후 무료 해금·장착 성공
-    assert client.post(f"/api/sessions/{sid}/shop/costume_woody_camping").status_code == 400
+    # 친구 초대/케미 무료 해금 코스튬(잠옷 우디)은 조건 미달 시 400 → /share 후 무료 해금·장착 성공
+    assert client.post(f"/api/sessions/{sid}/shop/costume_woody_pajama").status_code == 400
     client.post(f"/api/sessions/{sid}/share")
-    unlocked = client.post(f"/api/sessions/{sid}/shop/costume_woody_camping").json()
-    assert unlocked["equipped_costume"] == "costume_woody_camping"
+    unlocked = client.post(f"/api/sessions/{sid}/shop/costume_woody_pajama").json()
+    assert unlocked["equipped_costumes"]["woody"] == "costume_woody_pajama"
+
+    # 민트 잎 조기 교환으로 산타 단디도 동시 장착 가능 (캐릭터별 독립 착용)
+    santa = client.post(f"/api/sessions/{sid}/shop/costume_dandi_santa").json()
+    assert santa["equipped_costumes"]["dandi"] == "costume_dandi_santa"
+    assert santa["equipped_costumes"]["woody"] == "costume_woody_pajama"
+
+    # 원래 마스코트 모드 무료 토글 (Lv.1~)
+    masc = client.post(f"/api/sessions/{sid}/mascot/toggle").json()
+    assert masc["mascot_mode"] is True
 
     # iM 주거래 우대 토글 시 일일 메이트 에너지 2배(800 → 1600 + 공유보너스 200 = 1800)
     perked = client.post(f"/api/sessions/{sid}/perk/toggle").json()
     assert perked["im_perk_active"] is True and perked["quota_limit"] == 1800
 
-    # 커피 선물로 에너지 회복 (60잎)
+    # 커피 선물로 에너지 회복 (60잎) — 산타 단디 조기 교환(100잎) 후 남은 잎으로 회복하려면 친구 1회 추가 공유 후 확인
+    client.post(f"/api/sessions/{sid}/share")
     restored = client.post(f"/api/sessions/{sid}/shop/perk_energy_coffee").json()
     assert restored["quota_left"] == restored["quota_limit"]
+
+
+def test_chemi_unlocks_costumes_free_and_expressions_progressively():
+    from app.shop import ITEMS_BY_ID, is_free_unlocked
+    reg = load_registry()
+    dandi = reg["dandi"]
+
+    # 친밀도별 표정 해금: Lv.1(sleepy/melt 잠금) → Lv.2(sleepy 해금) → Lv.3(melt 해금)
+    assert "dandi_sleepy" not in dandi.unlocked_stickers(5)
+    assert "dandi_melt" not in dandi.unlocked_stickers(5)
+    assert "dandi_hungry" in dandi.unlocked_stickers(5)
+    assert "dandi_sleepy" in dandi.unlocked_stickers(20)
+    assert "dandi_melt" not in dandi.unlocked_stickers(20)
+    assert "dandi_melt" in dandi.unlocked_stickers(50)
+
+    # 케미 도달 시 코스튬 무료 해금
+    assert is_free_unlocked(ITEMS_BY_ID["costume_dandi_santa"], {"dandi": 19}, 0) is False
+    assert is_free_unlocked(ITEMS_BY_ID["costume_dandi_santa"], {"dandi": 20}, 0) is True
+    assert is_free_unlocked(ITEMS_BY_ID["costume_woody_pajama"], {"woody": 20}, 0) is True
+    assert is_free_unlocked(ITEMS_BY_ID["costume_ttokdi_hanbok"], {"ttokdi": 49}, 0) is False
+    assert is_free_unlocked(ITEMS_BY_ID["costume_ttokdi_hanbok"], {"ttokdi": 50}, 0) is True
+    assert is_free_unlocked(ITEMS_BY_ID["costume_kkeokjeong_suit"], {"kkeokjeong": 50}, 0) is True
 
 
 def test_chemi_stage_evolves_prompt_tone_and_expands_memory_slots():

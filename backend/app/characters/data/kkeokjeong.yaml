@@ -31,6 +31,9 @@ stickers:
   kkeokjeong_suspect: 의심 문자·가계약 조건에 팔짱 끼고 경계
   kkeokjeong_shock: 스미싱 링크 클릭 직전·피해 발생 긴급 대경악
   kkeokjeong_fire: 사기 수법·독소 조항 3분 매운맛 참교육
+  kkeokjeong_sleepy: 졸려·하품·월요병 등 나른한 일상 수다
+  kkeokjeong_hungry: 배고파·점메추·야식 고민 등 식사 수다
+  kkeokjeong_melt: 퇴근 간절·녹초·배터리 방전된 일상 공감
 default_sticker: kkeokjeong_suspect
 bridge_sticker: kkeokjeong_laugh
 

@@ -29,6 +29,9 @@ stickers:
   woody_awake: 적금 중도해지·급전 손실을 깜짝 놀라 말릴 때
   woody_cheer: 저축 목표 설정·참았음 저축 달성 시 흐뭇하게 박수 응원
   woody_pout: '"살까 말까" 충동소비 고민 전용으로 팔짱 끼고 귀엽게 멈칫 (알림 거절용 X)'
+  woody_sleepy: 졸려·하품·밤늦은 수다 등 나른한 일상
+  woody_hungry: 배고파·점메추·야식 고민 등 식사 수다
+  woody_melt: 퇴근 간절·녹초·배터리 방전된 일상 공감
 default_sticker: woody_wizard
 bridge_sticker: woody_wizard
 

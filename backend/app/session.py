@@ -72,6 +72,8 @@ class SessionState:
     owned_items: list[str] = field(default_factory=list)
     equipped_theme: str = ""
     equipped_costume: str = ""
+    equipped_costumes: dict[str, str] = field(default_factory=dict)  # 캐릭터별 개별 코스튬 장착
+    mascot_mode: bool = False                                       # 원래 마스코트화 16종 토글 (Lv.1~ 무료)
     # 트리거 레이어: 대화 중 동의한 구독, 발생한 알림, 아직 답하지 않은 구독 제안, 거절한 구독 종류
     subscriptions: list[Subscription] = field(default_factory=list)
     notifications: list[Notification] = field(default_factory=list)
@@ -107,7 +109,8 @@ class SessionState:
         self.task_turns = 0
 
     def add_chemi(self, character: str, delta: int) -> None:
-        self.chemi[character] = max(0, min(100, self.chemi.get(character, 0) + delta))
+        # 다크패턴 방지: 호감도는 절대 음수로 감점하지 않는다
+        self.chemi[character] = max(0, min(100, self.chemi.get(character, 0) + max(0, int(delta))))
 
     def offer_suppressed(self, domain: Domain) -> bool:
         return self.declined_until.get(domain.value, -1) >= self.turns_used
@@ -163,6 +166,8 @@ class SessionState:
             "owned_items": self.owned_items,
             "equipped_theme": self.equipped_theme,
             "equipped_costume": self.equipped_costume,
+            "equipped_costumes": self.equipped_costumes,
+            "mascot_mode": self.mascot_mode,
             "subscriptions": [s.model_dump() for s in self.subscriptions],
             "notifications": [n.model_dump() for n in self.notifications[-50:]],
             "pending_subscription": self.pending_subscription.model_dump() if self.pending_subscription else None,
@@ -199,6 +204,8 @@ class SessionState:
             owned_items=list(d.get("owned_items", [])),
             equipped_theme=str(d.get("equipped_theme", "")),
             equipped_costume=str(d.get("equipped_costume", "")),
+            equipped_costumes=dict(d.get("equipped_costumes", {})),
+            mascot_mode=bool(d.get("mascot_mode", False)),
             subscriptions=[Subscription.model_validate(s) for s in d.get("subscriptions", [])],
             notifications=[Notification.model_validate(n) for n in d.get("notifications", [])],
             pending_subscription=(SubscriptionOffer.model_validate(d["pending_subscription"])

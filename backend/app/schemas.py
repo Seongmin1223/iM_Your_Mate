@@ -113,7 +113,7 @@ class MateTurn(BaseModel):
     tool_call: ToolCall | None = None
     checklist_add: str | None = None
     memory_note: MemoryNoteDraft | None = None
-    chemi_delta: int = Field(0, ge=-2, le=3)
+    chemi_delta: int = Field(0, ge=0, le=3)
     handoff_cta: CtaName = "none"
     # 트리거 레이어: 이 턴에 붙는 알림 구독 제안 (LLM 이 아니라 엔진이 붙인다)
     subscription_offer: SubscriptionOffer | None = None
@@ -243,6 +243,7 @@ class ChatResponse(BaseModel):
     memory_saved: list[MemoryNote] = Field(default_factory=list)
     knowledge_refs: list[str] = Field(default_factory=list)
     chemi_stage: str = ""
+    newly_unlocked: list[str] = Field(default_factory=list)
 
 
 class CharacterPublic(BaseModel):

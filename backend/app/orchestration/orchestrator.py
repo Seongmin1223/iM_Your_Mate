@@ -16,8 +16,9 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
 from ..characters.registry import (
-    Character, CharacterRegistry, effective_memory_limit, fill_names, josa, split_narration,
+    Character, CharacterRegistry, chemi_stage_for, effective_memory_limit, fill_names, josa, split_narration,
 )
+from ..shop import SHOP_ITEMS
 from ..config import Settings
 from ..gateway.pii import mask_pii
 from ..gateway.quota import estimate_turn_tokens, quota_left, today_kst
@@ -60,6 +61,7 @@ class TurnResult:
     token_cost: int = 0
     token_label: str = ""
     task_grace: bool = False
+    newly_unlocked: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -367,8 +369,13 @@ class Orchestrator:
 
         await send("typing", {"character": char.id})
         raw_turn, engine, error = await self._generate(ctx)
-        guarded = apply_guardrails(raw_turn, character=char, route=ctx.route, mode=state.mode,
-                                   offering=offer is not None)
+        guarded = apply_guardrails(
+            raw_turn, character=char, route=ctx.route, mode=state.mode,
+            offering=offer is not None,
+            user_text=ctx.user_text,
+            chemi_score=ctx.chemi_score,
+            decline_context=bool(req.decline_offer),
+        )
         notes += guarded.notes
         if error:
             notes.append(f"LLM 오류로 목업 응답 사용: {error}")
@@ -424,7 +431,21 @@ class Orchestrator:
                                                turn_index=state.turns_used)
         if turn.checklist_add and turn.checklist_add not in state.checklist:
             state.checklist.append(turn.checklist_add)
+        before_chemi = state.chemi.get(char.id, 0)
+        before_lv, _, _ = chemi_stage_for(before_chemi)
         state.add_chemi(char.id, turn.chemi_delta)
+        after_chemi = state.chemi.get(char.id, 0)
+        after_lv, _, _ = chemi_stage_for(after_chemi)
+        newly_unlocked: list[str] = []
+        if after_lv > before_lv:
+            if before_lv < 2 <= after_lv:
+                newly_unlocked.append(f"{char.name} '졸림' 표정 해금")
+            if before_lv < 3 <= after_lv:
+                newly_unlocked.append(f"{char.name} '녹초' 표정 해금")
+            for it in SHOP_ITEMS:
+                if it.kind == "costume" and it.character == char.id and it.chemi_required > 0:
+                    if before_chemi < it.chemi_required <= after_chemi:
+                        newly_unlocked.append(f"코스튬 '{it.name}' 무료 해금")
         today = today_kst()
         before_left = quota_left(state, self.settings, today=today)
         token_cost, token_label = estimate_turn_tokens(
@@ -450,4 +471,5 @@ class Orchestrator:
             route=decision, notes=notes, engine=engine,
             memory_saved=memory_saved, knowledge_refs=knowledge_refs,
             token_cost=token_cost, token_label=token_label, task_grace=task_grace,
+            newly_unlocked=newly_unlocked,
         )

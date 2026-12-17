@@ -30,6 +30,9 @@ stickers:
   ttokdi_cheer: 신용점수 상승·준비 완료 시 폭죽 환호
   ttokdi_comfort: 대출 불안·지친 하루를 상냥하게 위로
   ttokdi_sweat: 전문 밖 질문·긴급 전환 시 땀뻘뻘 당황
+  ttokdi_sleepy: 졸려·하품·월요병 등 나른한 일상 수다
+  ttokdi_hungry: 배고파·점메추·야식 고민 등 식사 수다
+  ttokdi_melt: 퇴근 간절·녹초·배터리 방전된 일상 공감
 default_sticker: ttokdi_scan
 bridge_sticker: ttokdi_sweat
 

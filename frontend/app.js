@@ -3,8 +3,51 @@
 // 대화는 /api/chat/stream (SSE) 으로 받아 typing → bridge → typing → turn 순서로 그린다.
 
 const $ = (sel) => document.querySelector(sel);
-const AVATAR = (id) => `/assets/avatars/${id}.jpg?v=3`;
-const STICKER = (id) => `/assets/stickers/${id}.jpg?v=3`;
+const ASSET_VER = "v=4";
+const COSTUME_MAP = {
+  costume_dandi_santa:     { char: "dandi",      kit: "dandi_santa",     moods: ["happy", "comfort", "alert", "panic", "proud"] },
+  costume_ttokdi_hanbok:   { char: "ttokdi",     kit: "ttokdi_hanbok",   moods: ["happy", "think", "strict", "cheer", "comfort"] },
+  costume_kkeokjeong_suit: { char: "kkeokjeong", kit: "kkeokjeong_suit", moods: ["check", "comfort", "laugh", "shield", "shock"] },
+  costume_woody_pajama:    { char: "woody",      kit: "woody_pajama",    moods: ["wizard", "comfort", "bell", "awake", "cheer"] },
+};
+const MASCOT_MOODS = {
+  dandi:      { list: ["happy", "comfort", "alert", "panic"],  fallback: "happy" },
+  ttokdi:     { list: ["happy", "think", "cheer", "comfort"],  fallback: "happy" },
+  woody:      { list: ["wizard", "comfort", "awake", "cheer"], fallback: "wizard" },
+  kkeokjeong: { list: ["shield", "laugh", "check", "shock"],   fallback: "shield" },
+};
+const WELCOME_COPY = {
+  dandi:      { sticker: "dandi_happy",      title: "안녕! 난 단디 선배야!",     sub: "오늘도 생활비랑 꿀혜택, 나랑 같이 신나게 뚫어보자!" },
+  ttokdi:     { sticker: "ttokdi_happy",     title: "안녕! 똑디 선배야.",         sub: "복잡한 대출·주거 숫자, 내가 깔끔하게 정리해 줄게." },
+  woody:      { sticker: "woody_wizard",     title: "안녕, 잘 왔어. 우디야.",     sub: "급할 거 없어. 오늘도 차분히 같이 모으고 지켜보자." },
+  kkeokjeong: { sticker: "kkeokjeong_laugh", title: "하하, 반갑구먼! iM꺽정일세!", sub: "계약서 체크리스트든 수상한 문자든 오늘도 내 방패로 지켜주겠네!" },
+};
+
+function AVATAR(id) {
+  if (S?.mascotMode && MASCOT_MOODS[id]) {
+    return `/assets/mascots/${id}_mascot_${MASCOT_MOODS[id].fallback}.jpg?${ASSET_VER}`;
+  }
+  const cid = S?.equippedCostumes?.[id];
+  if (cid && COSTUME_MAP[cid]) {
+    return `/assets/costumes/${COSTUME_MAP[cid].kit}/avatar.jpg?${ASSET_VER}`;
+  }
+  return `/assets/avatars/${id}.jpg?${ASSET_VER}`;
+}
+
+function STICKER(stickerId) {
+  const idx = stickerId.indexOf("_");
+  const charId = idx > 0 ? stickerId.slice(0, idx) : "";
+  const mood = idx > 0 ? stickerId.slice(idx + 1) : "";
+  if (S?.mascotMode && MASCOT_MOODS[charId]) {
+    const m = MASCOT_MOODS[charId].list.includes(mood) ? mood : MASCOT_MOODS[charId].fallback;
+    return `/assets/mascots/${charId}_mascot_${m}.jpg?${ASSET_VER}`;
+  }
+  const cid = S?.equippedCostumes?.[charId];
+  if (cid && COSTUME_MAP[cid] && COSTUME_MAP[cid].moods.includes(mood)) {
+    return `/assets/costumes/${COSTUME_MAP[cid].kit}/${COSTUME_MAP[cid].kit}_${mood}.jpg?${ASSET_VER}`;
+  }
+  return `/assets/stickers/${stickerId}.jpg?${ASSET_VER}`;
+}
 const CTA = {
   oneshot: { tag: "공식 이관", text: "실제 한도·금리는 은행 공식 심사 엔진에서 확인해요.", btn: "원샷 한도조회 열기" },
   legal_aid: {
@@ -30,7 +73,8 @@ const TOOL = {
 const S = { chars: {}, order: [], session: null, daily: null, active: null, mode: "daily", busy: false, engine: "",
             afterStart: null, notifs: [], subs: [], events: [], memory: [], memoryLimit: 12, prefillDone: null,
             quotaLeft: null, quotaLimit: null, lastTokenCost: 0, lastTokenLabel: "", taskGrace: false,
-            shop: null, equippedThemeClass: "", equippedCostumeBadge: "", chemiStage: "" };
+            shop: null, equippedThemeClass: "", equippedCostumeBadge: "", equippedCostumes: {},
+            mascotMode: false, chemiStage: "", lastStickerByChar: {} };
 const ACTION_LABEL = { proceed: "바로 진행", later: "나중에", stop: "그만 알려줘" };
 const MEMORY_CAT = {
   profile: "기본정보", housing: "주거·고정비", goal: "저축·목표",
@@ -122,6 +166,12 @@ function bindAppShell() {
   $("#prefill-confirm").onclick = confirmPrefill;
   $("#perk-toggle").onclick = toggleImPerk;
   $("#invite-btn").onclick = inviteFriend;
+  $("#mascot-toggle").onclick = toggleMascotMode;
+  $("#wh-hello-btn").onclick = () => {
+    hideWelcomeHero();
+    send({ message: "안녕!" }, "안녕!");
+  };
+  $("#wh-mascot-btn").onclick = toggleMascotMode;
   $("#push").onclick = () => { const id = $("#push").dataset.id; hidePush(); if (id) openNotification(id); };
   document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => $(`#${b.dataset.close}`).classList.add("hidden")));
   ["#notif-sheet", "#demo-sheet", "#prefill-sheet"].forEach((s) => ($(s).onclick = (e) => { if (e.target === $(s)) $(s).classList.add("hidden"); }));
@@ -171,7 +221,12 @@ function openChat(after) {
     return;
   }
   showMain();
-  if (after) after();
+  if (after) {
+    hideWelcomeHero();
+    after();
+  } else if (!$("#messages").children.length) {
+    showWelcomeHero(S.active || S.daily);
+  }
 }
 
 function closeChat() {
@@ -190,15 +245,18 @@ async function renderChemi() {
   const box = $("#chemi-list");
   box.innerHTML = "";
   let chemi = {};
+  let exprUnlocks = S.shop?.expression_unlocks || {};
   if (S.session) {
     try { chemi = (await (await fetch(`/api/sessions/${S.session}`)).json()).chemi || {}; } catch { /* 무시 */ }
   }
   S.order.forEach((id) => {
     const v = chemi[id] || 0;
+    const ex = exprUnlocks[id];
+    const exprTxt = ex ? ` · 표정 ${ex.unlocked_count}/${ex.total_count}${ex.locked?.length ? " (Lv.2 😴 · Lv.3 🫠)" : " (전체 해금!)"}` : "";
     const row = el("div", "chemi-row");
     row.appendChild(img(AVATAR(id)));
     const nm = el("div", "chemi-meta");
-    nm.append(el("span", "", S.chars[id].name), el("small", "chemi-lv", chemiStageLabel(v)));
+    nm.append(el("span", "", S.chars[id].name), el("small", "chemi-lv", `${chemiStageLabel(v)}${exprTxt}`));
     row.appendChild(nm);
     const bar = el("div", "bar");
     const fill = el("i");
@@ -277,12 +335,67 @@ async function resetContext(clear) {
     return;
   }
   removeTyping();
-  if (clear) $("#messages").innerHTML = "";
-  else divider();
+  if (clear) {
+    $("#messages").innerHTML = "";
+    S.lastStickerByChar = {};
+    showWelcomeHero(S.daily);
+  } else {
+    divider();
+  }
   showView("chat");
   updateHeader();
-  system(`${S.chars[S.daily].name}${josa(S.chars[S.daily].name)} 새 대화를 기다리고 있어요`);
+  if (!clear) system(`${S.chars[S.daily].name}${josa(S.chars[S.daily].name)} 새 대화를 기다리고 있어요`);
   setChips(defaultChips());
+}
+
+function showWelcomeHero(charId) {
+  const hero = $("#welcome-hero");
+  const c = S.chars[charId];
+  if (!hero || !c) return;
+  const copy = WELCOME_COPY[charId] || { sticker: c.default_sticker, title: `안녕! ${c.name}야`, sub: c.tone };
+  $("#wh-img").src = STICKER(copy.sticker);
+  $("#wh-title").textContent = copy.title;
+  $("#wh-sub").textContent = copy.sub;
+  const ex = S.shop?.expression_unlocks?.[charId];
+  $("#wh-badge").textContent = ex ? ex.stage : (S.chemiStage || "Lv.1 첫 만남");
+  const lockHint = ex
+    ? `해금 표정 ${ex.unlocked_count}/${ex.total_count}${ex.locked?.length ? " · 친해지면 😴졸림(Lv.2)·🫠녹초(Lv.3) & 코스튬 개방!" : " · 모든 표정 해금 완료!"}`
+    : "친해질수록 새 표정(Lv.2 😴 · Lv.3 🫠)과 전용 코스튬이 열려요";
+  $("#wh-meta").textContent = lockHint;
+  $("#wh-mascot-btn").textContent = S.mascotMode ? "🧑 인간화 모드로 보기" : "🐾 원래 마스코트 모드로 보기";
+  hero.classList.remove("hidden");
+  $("#messages").classList.add("hidden");
+}
+
+function hideWelcomeHero() {
+  const hero = $("#welcome-hero");
+  if (hero) hero.classList.add("hidden");
+  $("#messages").classList.remove("hidden");
+}
+
+function start(dailyId) {
+  S.daily = S.active = dailyId;
+  S.lastStickerByChar = {};
+  showMain();
+  renderHome();
+  $("#messages").innerHTML = "";
+  setChips(defaultChips());
+  const after = S.afterStart;
+  S.afterStart = null;
+  if (after) {
+    hideWelcomeHero();
+    after();
+  } else {
+    showWelcomeHero(dailyId);
+  }
+  $("#input").focus();
+}
+
+function showView(name) {
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.view === name));
+  $("#view-chat").classList.toggle("hidden", name !== "chat");
+  $("#view-lounge").classList.toggle("hidden", name !== "lounge");
+  if (name === "lounge") refreshBoard();
 }
 
 function divider() { push(el("div", "divider", "여기부터 새 대화")); }
@@ -293,28 +406,10 @@ function resetConversation() {
   location.reload();
 }
 
-function start(dailyId) {
-  S.daily = S.active = dailyId;
-  showMain();
-  renderHome();
-  system(`${S.chars[dailyId].name}${josa(S.chars[dailyId].name)} 내 일상 메이트가 됐어요`);
-  setChips(defaultChips());
-  $("#input").focus();
-  const after = S.afterStart;
-  S.afterStart = null;
-  if (after) after();
-}
-
-function showView(name) {
-  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.view === name));
-  $("#view-chat").classList.toggle("hidden", name !== "chat");
-  $("#view-lounge").classList.toggle("hidden", name !== "lounge");
-  if (name === "lounge") refreshBoard();
-}
-
 // ---------- 서버 호출 ----------
 async function send(payload, echo) {
   if (S.busy) return;
+  hideWelcomeHero();
   S.busy = true;
   setComposer(false);
   setChips([]);
@@ -410,14 +505,19 @@ function renderTurn(r) {
     console.warn(why);
   }
   const t = r.turn;
-  // 평상시 표정이면 스티커 생략 → 감정이 실린 순간에만 리액션 스티커가 뜬다
+  // 감정 표정 매칭 노출 + 직전 턴과 동일한 스티커 연속 도배만 방지 (첫 인사·전환·알림·긴급은 항상 표시)
   const id = r.active_character;
-  let sticker = t.sticker_id !== S.chars[id].default_sticker ? t.sticker_id : null;
-  // 평상시 표정이어도 장면이 바뀌는 순간엔 상황별 스티커를 보여준다
-  if (!sticker && r.notification) {
+  let sticker = t.sticker_id || S.chars[id].default_sticker;
+  if (r.notification) {
     sticker = PIC[r.notification.status === "done" ? "done" : r.notification.tone][id];
-  } else if (!sticker && r.handoff && r.handoff.reason !== "daily") {
+  } else if (r.handoff && r.handoff.reason !== "daily" && sticker === S.chars[id].default_sticker) {
     sticker = PIC.enter[id];
+  }
+  const urgentOrSpecial = Boolean(r.notification || r.handoff || r.newly_unlocked?.length || t.handoff_cta === "report_112");
+  if (!urgentOrSpecial && S.lastStickerByChar[id] === sticker) {
+    sticker = null;
+  } else if (sticker) {
+    S.lastStickerByChar[id] = sticker;
   }
   const col = mateMessage(r.active_character, t.action_narration, t.reply_bubbles, sticker);
   if (t.tool_call) col.appendChild(toolCard(t.tool_call));
@@ -425,6 +525,10 @@ function renderTurn(r) {
   if (r.offer) col.appendChild(offerCard(r.offer));
   if (t.subscription_offer) col.appendChild(subscriptionCard(t.subscription_offer));
   if (t.checklist_add) system(`📝 과업 보드에 추가: ${t.checklist_add}`);
+  if (r.newly_unlocked?.length) {
+    system(`🎉 호감도 달성 해금: ${r.newly_unlocked.join(" · ")}`);
+    refreshShop();
+  }
   if (r.memory_saved?.length) {
     system(`🧠 기억 노트 저장: ${r.memory_saved.map((m) => m.summary).join(" · ")}`);
     refreshMemory();
@@ -746,7 +850,10 @@ function setChips(items) {
 function updateHeader() {
   const c = S.chars[S.active];
   $("#top-avatar").src = AVATAR(c.id);
-  $("#top-name").textContent = S.equippedCostumeBadge ? `${c.name} · ${S.equippedCostumeBadge}` : c.name;
+  const eqId = S.equippedCostumes?.[c.id];
+  const eqItem = S.shop?.items?.find((i) => i.id === eqId);
+  const lookTag = S.mascotMode ? "마스코트" : (eqItem ? eqItem.badge : "");
+  $("#top-name").textContent = lookTag ? `${c.name} · ${lookTag}` : c.name;
   const stageSuffix = S.chemiStage ? ` · ${S.chemiStage}` : "";
   $("#top-sub").textContent = S.mode === "specialist"
     ? `전문 ${c.area} · ${c.area_name}${stageSuffix}`
@@ -786,7 +893,11 @@ function applyShopVisuals() {
   if (!chat) return;
   chat.classList.remove("theme-mint-night", "theme-warm-cream", "theme-hanji");
   if (S.equippedThemeClass) chat.classList.add(S.equippedThemeClass);
-  if (S.active && S.chars[S.active]) updateHeader();
+  if (S.active && S.chars[S.active]) {
+    updateHeader();
+    if (!$("#welcome-hero")?.classList.contains("hidden")) showWelcomeHero(S.active);
+  }
+  renderHome();
 }
 
 async function refreshShop() {
@@ -809,6 +920,8 @@ function applyShopData(data) {
   const cs = data.items.find((i) => i.id === data.equipped_costume);
   S.equippedThemeClass = th ? th.theme_class : "";
   S.equippedCostumeBadge = cs ? cs.badge : "";
+  S.equippedCostumes = data.equipped_costumes || {};
+  S.mascotMode = Boolean(data.mascot_mode);
   applyShopVisuals();
   renderQuota();
 
@@ -817,25 +930,64 @@ function applyShopData(data) {
     ? "🌟 iM 주거래 우대 적용 중 (에너지 2배)"
     : "🌟 iM 주거래 우대 체험 (에너지 2배)";
   $("#perk-toggle").classList.toggle("perk-on", data.im_perk_active);
+  const mBtn = $("#mascot-toggle");
+  if (mBtn) {
+    mBtn.textContent = S.mascotMode
+      ? "🐾 원래 마스코트 모드 적용 중 (클릭해 인간화로)"
+      : "🐾 원래 마스코트 모드 켜기 (Lv.1~ 무료)";
+    mBtn.classList.toggle("perk-on", S.mascotMode);
+  }
 
   const box = $("#shop-list");
   box.innerHTML = "";
   data.items.forEach((it) => {
     const row = el("div", `shop-item${it.equipped ? " on" : ""}`);
+    if (it.kind === "costume" && it.asset_key) {
+      row.appendChild(img(`/assets/costumes/${it.asset_key}/avatar.jpg?${ASSET_VER}`, "shop-thumb"));
+    }
     const info = el("div", "shop-info");
     const head = el("div", "shop-row-head");
     head.append(el("span", "mem-cat", it.badge), el("b", "", it.name));
     info.append(head, el("span", "shop-desc", it.desc));
+    if (it.kind === "costume" && it.chemi_required > 0) {
+      const pct = Math.min(100, Math.round(((it.chemi_current || 0) / it.chemi_required) * 100));
+      const prog = el("div", "shop-prog");
+      prog.append(
+        el("span", "shop-prog-txt", it.chemi_unlocked
+          ? "🎉 케미 달성 무료 해금 완료!"
+          : `${S.chars[it.character]?.name || ""} 케미 ${it.chemi_current || 0}/${it.chemi_required}`),
+      );
+      const track = el("div", "shop-prog-track");
+      const fill = el("i");
+      fill.style.width = `${pct}%`;
+      track.appendChild(fill);
+      prog.appendChild(track);
+      info.appendChild(prog);
+    }
     const btnLabel = it.kind === "energy" ? `${it.price}잎 선물`
       : it.equipped ? "착용 중"
       : it.owned ? "착용하기"
-      : it.invite_required > 0 ? `친구 ${it.invite_required}명 초대`
-      : `${it.price}잎 교환`;
+      : it.price === 0 ? `케미 ${it.chemi_required} · 초대 ${it.invite_required}`
+      : `${it.price}잎 조기 교환`;
     const btn = el("button", `shop-btn${it.equipped ? " on" : ""}`, btnLabel);
     btn.onclick = () => useShopItem(it.id);
     row.append(info, btn);
     box.appendChild(row);
   });
+}
+
+async function toggleMascotMode() {
+  if (!S.session) {
+    S.mascotMode = !S.mascotMode;
+    applyShopVisuals();
+    toast(S.mascotMode ? "🐾 원래 마스코트 모드로 전환했어요!" : "🧑 인간화 메이트 모드로 돌아왔어요.");
+    return;
+  }
+  const res = await fetch(`/api/sessions/${S.session}/mascot/toggle`, { method: "POST" });
+  if (!res.ok) return;
+  const data = await res.json();
+  applyShopData(data);
+  if (data.message) toast(data.message);
 }
 
 function renderShopEmpty() {

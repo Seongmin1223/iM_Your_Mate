@@ -226,7 +226,7 @@ class SolarGenerator:
         raw = await self._call(
             messages,
             "mate_turn",
-            turn_json_schema(list(c.stickers)),
+            turn_json_schema(list(c.unlocked_stickers(ctx.chemi_score))),
             c.temperature,
             effort=reasoning_for(ctx, self.reasoning_effort),
         )
@@ -238,7 +238,7 @@ class SolarGenerator:
             raw["memory_note"] = None
         raw["reply_bubbles"] = [str(b) for b in raw.get("reply_bubbles", []) if str(b).strip()][:2] or ["..."]
         raw["suggested_replies"] = [str(s) for s in raw.get("suggested_replies", []) if str(s).strip()][:3]
-        raw["chemi_delta"] = max(-2, min(3, int(raw.get("chemi_delta", 0))))
+        raw["chemi_delta"] = max(0, min(3, int(raw.get("chemi_delta", 0))))
         return MateTurn.model_validate(raw)
 
     async def generate_bridge(self, frm: Character, to: Character, user_text: str) -> BridgeLine:

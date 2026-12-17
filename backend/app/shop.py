@@ -22,6 +22,9 @@ class ShopItem:
     price: int
     badge: str = ""
     theme_class: str = ""
+    character: str = ""          # 코스튬 대상 캐릭터 id (dandi|ttokdi|woody|kkeokjeong)
+    asset_key: str = ""          # frontend/assets/costumes/<asset_key>/
+    chemi_required: int = 0      # 해당 캐릭터 케미 도달 시 무료 해금 기준 점수 (Lv.2=20, Lv.3=50)
     invite_required: int = 0
     energy_restore: int = 0
 
@@ -59,21 +62,49 @@ SHOP_ITEMS: tuple[ShopItem, ...] = (
         theme_class="theme-hanji",
     ),
     ShopItem(
-        id="costume_dandi_varsity",
+        id="costume_dandi_santa",
         kind="costume",
-        name="단디 · 캠퍼스 과잠 룩",
-        desc="열정 선배 단디의 한정 캠퍼스 룩 배지 (목업).",
-        price=120,
-        badge="과잠 룩",
+        name="산타 버전 단디",
+        desc="단디 케미 Lv.2(20점) 달성 시 무료 해금! 민트 잎으로 먼저 입혀줄 수도 있어요.",
+        price=100,
+        badge="산타 룩",
+        character="dandi",
+        asset_key="dandi_santa",
+        chemi_required=20,
     ),
     ShopItem(
-        id="costume_woody_camping",
+        id="costume_woody_pajama",
         kind="costume",
-        name="우디 · 숲속 캠핑 니트",
-        desc="친구 1명 초대 시 해금되는 한정 코스튬 (목업).",
+        name="잠옷 버전 우디",
+        desc="우디 케미 Lv.2(20점) 또는 친구 1명 초대 시 무료 해금되는 한정 잠옷 룩이에요.",
         price=0,
-        badge="캠핑 니트",
+        badge="잠옷 룩",
+        character="woody",
+        asset_key="woody_pajama",
+        chemi_required=20,
         invite_required=1,
+    ),
+    ShopItem(
+        id="costume_ttokdi_hanbok",
+        kind="costume",
+        name="한복 버전 똑디",
+        desc="똑디 케미 Lv.3(50점) 달성 시 무료 해금! 민트 잎으로 먼저 교환할 수도 있어요.",
+        price=150,
+        badge="한복 룩",
+        character="ttokdi",
+        asset_key="ttokdi_hanbok",
+        chemi_required=50,
+    ),
+    ShopItem(
+        id="costume_kkeokjeong_suit",
+        kind="costume",
+        name="정장 버전 iM꺽정",
+        desc="iM꺽정 케미 Lv.3(50점) 달성 시 무료 해금! 민트 잎으로 먼저 교환할 수도 있어요.",
+        price=150,
+        badge="정장 룩",
+        character="kkeokjeong",
+        asset_key="kkeokjeong_suit",
+        chemi_required=50,
     ),
     ShopItem(
         id="perk_energy_coffee",
@@ -87,6 +118,13 @@ SHOP_ITEMS: tuple[ShopItem, ...] = (
 )
 
 ITEMS_BY_ID: dict[str, ShopItem] = {it.id: it for it in SHOP_ITEMS}
+
+
+def is_free_unlocked(item: ShopItem, chemi: dict[str, int], shares: int) -> bool:
+    """케미 레벨 도달 또는 친구 초대 조건으로 무료 해금됐는지 판단."""
+    by_chemi = item.chemi_required > 0 and item.character and chemi.get(item.character, 0) >= item.chemi_required
+    by_invite = item.invite_required > 0 and shares >= item.invite_required
+    return bool(by_chemi or by_invite)
 
 
 def total_leaves(chemi: dict[str, int], shares: int, bonus_leaves: int, spent_leaves: int) -> int:

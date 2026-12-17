@@ -118,13 +118,115 @@ def test_security_contract_checklist_auto_attaches_public_verification_cta():
     assert r.turn.handoff_cta == "legal_aid"
 
 
+def test_second_pass_emotion_matcher_and_chemi_sticker_lock():
+    # 1) 사기 피해 턴인데 LLM이 웃는 스티커를 골랐으면 kkeokjeong_shock 로 강제 보정
+    r1 = apply_guardrails(
+        _turn("당장 112에 신고하게!", sticker_id="kkeokjeong_laugh"),
+        character=REG["kkeokjeong"], route=_route(Domain.SECURITY, ["fraud_damage"]),
+    )
+    assert r1.turn.sticker_id == "kkeokjeong_shock"
+
+    # 2) 힘든 야근 위로 상황에서 웃는 스티커 → comfort 로 보정
+    r2 = apply_guardrails(
+        _turn("고생 많았어!", sticker_id="dandi_happy"),
+        character=REG["dandi"], route=_route(Domain.SMALLTALK),
+        user_text="오늘 야근 너무 힘들어", chemi_score=0,
+    )
+    assert r2.turn.sticker_id == "dandi_comfort"
+
+    # 3) Lv.1 에서는 sleepy/melt 잠금 → comfort 폴백, Lv.2(20+) sleepy 해금, Lv.3(50+) melt 해금
+    r3_lock = apply_guardrails(
+        _turn("졸리지?", sticker_id="dandi_sleepy"),
+        character=REG["dandi"], route=_route(Domain.SMALLTALK),
+        user_text="너무 졸려", chemi_score=5,
+    )
+    assert r3_lock.turn.sticker_id == "dandi_comfort"
+
+    r3_lv2 = apply_guardrails(
+        _turn("졸리지?", sticker_id="dandi_happy"),
+        character=REG["dandi"], route=_route(Domain.SMALLTALK),
+        user_text="너무 졸려 하품나", chemi_score=20,
+    )
+    assert r3_lv2.turn.sticker_id == "dandi_sleepy"
+
+    r3_lv3 = apply_guardrails(
+        _turn("완전 녹초네", sticker_id="dandi_happy"),
+        character=REG["dandi"], route=_route(Domain.SMALLTALK),
+        user_text="퇴근 간절해 완전 방전", chemi_score=50,
+    )
+    assert r3_lv3.turn.sticker_id == "dandi_melt"
+
+    # 4) 배고파 수다 → Lv.1 에서도 hungry 자동 매칭
+    r4 = apply_guardrails(
+        _turn("점메추 해줄까?", sticker_id="dandi_happy"),
+        character=REG["dandi"], route=_route(Domain.SMALLTALK),
+        user_text="배고파 점메추 해줘", chemi_score=0,
+    )
+    assert r4.turn.sticker_id == "dandi_hungry"
+
+
+def test_dark_pattern_filters_block_confirmshaming_fomo_pout_and_negative_chemi():
+    from app.session import SessionState
+
+    # 1) 거절 죄책감 유발(confirmshaming) + 가짜 긴박감(FOMO) 차단
+    t = _turn(
+        "알림 끄면 나 너무 서운해! 오늘만 한정 혜택이라 지금 안 하면 손해야.",
+        sticker_id="woody_pout",
+    )
+    r = apply_guardrails(
+        t, character=REG["woody"], route=_route(Domain.SMALLTALK),
+        user_text="괜찮아 알림 안 받을래", decline_context=True,
+    )
+    text = r.turn.reply_bubbles[0]
+    assert "서운해" not in text and "오늘만 한정" not in text and "지금 안 하면 손해" not in text
+    assert r.turn.sticker_id == "woody_comfort"  # 거절 맥락에서 woody_pout(삐짐) 금지
+
+    # 2) 충동소비 고민('살까 말까')에서는 woody_pout 허용
+    r_ok = apply_guardrails(
+        _turn("잠깐 멈춰 생각해 보자", sticker_id="woody_pout"),
+        character=REG["woody"], route=_route(Domain.DAILY_MONEY),
+        user_text="이거 살까 말까?", decline_context=False,
+    )
+    assert r_ok.turn.sticker_id == "woody_pout"
+
+    # 3) 호감도 음수 감점 원천 차단
+    st = SessionState(id="s1", daily_mate="dandi", active_character="dandi")
+    st.add_chemi("dandi", 10)
+    st.add_chemi("dandi", -5)
+    assert st.chemi["dandi"] == 10
+
+
 def test_all_declared_stickers_and_avatars_exist():
     from pathlib import Path
 
     assets = Path(__file__).resolve().parents[2] / "frontend" / "assets"
-    expected_counts = {"dandi": 7, "ttokdi": 7, "woody": 6, "kkeokjeong": 7}
+    expected_counts = {"dandi": 10, "ttokdi": 10, "woody": 9, "kkeokjeong": 10}
     assert {cid: len(REG[cid].stickers) for cid in expected_counts} == expected_counts
     for cid in expected_counts:
         assert (assets / "avatars" / f"{cid}.jpg").is_file()
+        for suffix in ("sleepy", "hungry", "melt"):
+            assert f"{cid}_{suffix}" in REG[cid].stickers
         for sid in REG[cid].stickers:
             assert (assets / "stickers" / f"{sid}.jpg").is_file(), f"missing sticker asset: {sid}.jpg"
+
+    # 코스튬 4세트(24장) & 마스코트 4세트(16장) 전수 존재 확인
+    costume_specs = {
+        "dandi_santa": ("happy", "comfort", "alert", "panic", "proud"),
+        "ttokdi_hanbok": ("happy", "think", "strict", "cheer", "comfort"),
+        "kkeokjeong_suit": ("check", "comfort", "laugh", "shield", "shock"),
+        "woody_pajama": ("wizard", "comfort", "bell", "awake", "cheer"),
+    }
+    for kit, moods in costume_specs.items():
+        assert (assets / "costumes" / kit / "avatar.jpg").is_file()
+        for m in moods:
+            assert (assets / "costumes" / kit / f"{kit}_{m}.jpg").is_file()
+
+    mascot_specs = {
+        "dandi": ("happy", "comfort", "alert", "panic"),
+        "ttokdi": ("happy", "think", "cheer", "comfort"),
+        "woody": ("wizard", "comfort", "awake", "cheer"),
+        "kkeokjeong": ("shield", "laugh", "check", "shock"),
+    }
+    for cid, moods in mascot_specs.items():
+        for m in moods:
+            assert (assets / "mascots" / f"{cid}_mascot_{m}.jpg").is_file()
