@@ -15,13 +15,15 @@ CHARACTER_IDS: tuple[str, ...] = ("dandi", "ttokdi", "woody", "kkeokjeong")
 
 ToolName = Literal[
     "none",
-    "quick_transfer",      # 축의금 등 원탭 퀵이체 (금액·문구 채워서)
-    "moim_account",        # AI 모임통장 개설·초대 / 정산
-    "emergency_box_save",  # 참았음 저축 → 비상금박스
-    "balance_fill",        # 오픈뱅킹 타행 잔액 채우기
-    "set_goal",            # 목표 적금 설정
-    "oneshot_limit_check", # 원샷 한도조회 (A)
-    "fx_exchange",         # 비대면 외화 환전 (트리거 레이어)
+    "quick_transfer",          # 축의금 등 원탭 퀵이체 (금액·문구 채워서)
+    "moim_account",            # AI 모임통장 개설·초대 / 정산
+    "emergency_box_save",      # 참았음 저축 → 비상금박스
+    "balance_fill",            # 오픈뱅킹 타행 잔액 채우기
+    "set_goal",                # 목표 적금 설정
+    "oneshot_limit_check",     # 원샷 한도조회 (A)
+    "jeonse_loan_apply",       # 무방문전세대출 사전 입력 초안 (A)
+    "deposit_collateral_loan", # 예적금담보대출 사전 입력 초안 (C)
+    "fx_exchange",             # 비대면 외화 환전 (트리거 레이어)
 ]
 CtaName = Literal["none", "oneshot", "legal_aid", "report_112"]
 ChatMode = Literal["daily", "specialist"]
@@ -45,19 +47,35 @@ AREA_CODE = {Domain.CREDIT: "A", Domain.SPENDING: "B", Domain.ASSET: "C", Domain
 
 # ---------- L3 구조화 출력 ----------
 
+class PrefillSuggestion(BaseModel):
+    """빈칸 포커스·수정 시 자동완성 팝오버에 띄우는 선택 후보 1개."""
+    value: str
+    hint: str = ""
+    source: PrefillSource = "mock_bank"
+    source_label: str = ""
+
+
 class PrefillField(BaseModel):
     """실행 전 사전 입력(Pre-fill) 항목 1개. 출처를 밝혀 사용자가 확인·수정할 수 있게 한다."""
     key: str
     label: str
-    value: str
-    source: PrefillSource
-    source_label: str
+    value: str = ""
+    source: PrefillSource = "mock_bank"
+    source_label: str = ""
+    placeholder: str = ""
+    editable: bool = True
+    required: bool = True
+    suggestions: list[PrefillSuggestion] = Field(default_factory=list)
 
 
 class PrefillPayload(BaseModel):
     title: str
     fields: list[PrefillField] = Field(default_factory=list)
-    disclaimer: str = "사전 입력된 값이에요. 금액·내용을 직접 확인하고 수정한 뒤 본인 확인으로 실행해요."
+    disclaimer: str = "사전 입력된 초안이에요. 모든 항목을 직접 확인·수정한 뒤 본인 확인으로 공식 화면에 넘겨요."
+    scope_ai: str = "대화·기억·보유 계좌 기반 초안 채움 (클릭해 수정 · 빈칸 자동완성)"
+    scope_user: str = "최종 조건 선택 · 약관 동의 · 본인 인증 및 은행 공식 심사 실행"
+    confirm_label: str = "본인 확인 후 공식 화면으로 (데모)"
+    consent_text: str = "위 입력 내용을 직접 확인했고, 공식 확인 단계로 진행할게요."
 
 
 class MemoryNoteDraft(BaseModel):

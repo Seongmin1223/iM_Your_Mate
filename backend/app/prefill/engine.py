@@ -9,9 +9,11 @@ import re
 from dataclasses import dataclass
 from typing import Mapping, Sequence
 
-from ..schemas import MemoryNote, PrefillField, PrefillPayload, ToolName
+from ..schemas import MemoryNote, PrefillField, PrefillPayload, PrefillSuggestion, ToolName
 
 _AMT_MAN_RE = re.compile(r"(\d{1,4})\s*만\s*원?")
+_AMT_EOK_RE = re.compile(r"(\d)\s*억(?:\s*(\d{1,4})\s*천\s*만?)?")
+_TERM_DAYS_RE = re.compile(r"(\d{1,2})\s*(주|일|개월|달)")
 _RECIPIENT_RE = re.compile(r"(엄마|아빠|어머니|아버지|형|누나|오빠|언니|동생|친구|집주인|총무)(?:한테|에게|께)")
 _MEMBER_COUNT_RE = re.compile(r"(\d{1,2})\s*명")
 
@@ -30,6 +32,8 @@ class MockBankSnapshot:
     emergency_box: str = "iM 비상금박스"
     emergency_box_balance_krw: int = 450_000
     savings_product: str = "iM 세븐적금(7개월)"
+    savings_balance_krw: int = 1_800_000
+    savings_rate_label: str = "약정 연 4.05~4.50% 예시"
     upcoming_rent_default: str = "500,000원"
     shortfall_default: str = "120,000원"
     credit_score_kcb: str = "812점 (데모)"
@@ -50,11 +54,51 @@ def _extract_amount(text: str) -> str | None:
     return None
 
 
-def _f(key: str, label: str, value: str, source: str, source_label: str) -> PrefillField:
+def _extract_eok_amount(text: str) -> str | None:
+    if m := _AMT_EOK_RE.search(text or ""):
+        eok = int(m.group(1))
+        cheon = int(m.group(2)) if m.group(2) else 0
+        return f"{eok}억 {cheon}천만 원" if cheon else f"{eok}억 원"
+    return None
+
+
+def _extract_term(text: str) -> str | None:
+    if m := _TERM_DAYS_RE.search(text or ""):
+        n, unit = int(m.group(1)), m.group(2)
+        if unit == "주":
+            return f"{n * 7}일 ({n}주)"
+        if unit == "달":
+            return f"{n}개월"
+        return f"{n}{unit}"
+    return None
+
+
+def _s(value: str, hint: str = "", source: str = "mock_bank", source_label: str = "") -> PrefillSuggestion:
+    return PrefillSuggestion(
+        value=value, hint=hint,
+        source=source,  # type: ignore[arg-type]
+        source_label=source_label,
+    )
+
+
+def _f(
+    key: str,
+    label: str,
+    value: str,
+    source: str,
+    source_label: str,
+    *,
+    placeholder: str = "",
+    suggestions: Sequence[PrefillSuggestion] = (),
+    required: bool = True,
+) -> PrefillField:
     return PrefillField(
         key=key, label=label, value=value,
         source=source,  # type: ignore[arg-type]
         source_label=source_label,
+        placeholder=placeholder,
+        suggestions=list(suggestions),
+        required=required,
     )
 
 
@@ -183,14 +227,32 @@ def build_prefill(
         inc = mem.get("profile.income_band")
         dep = mem.get("housing.deposit")
         reg = mem.get("profile.region")
+        dep_val = dep.value if dep else (_extract_eok_amount(user_text) or chat_amt or "")
+        dep_src = "memory_note" if dep else ("chat_context" if dep_val else "mock_bank")
+        dep_lbl = "기억 노트" if dep else ("대화 맥락" if dep_val else "직접 선택")
         fields = [
-            _f("income", "연 소득 (참고)", inc.value if inc else "직접 입력 필요",
-               "memory_note" if inc else "mock_bank", "기억 노트" if inc else "직접 입력"),
-            _f("deposit", "희망 보증금·자금", dep.value if dep else (chat_amt or "직접 입력 필요"),
-               "memory_note" if dep else ("chat_context" if chat_amt else "mock_bank"),
-               "기억 노트" if dep else ("대화 맥락" if chat_amt else "직접 입력")),
-            _f("credit_score", "참고 신용점수", bank.credit_score_kcb, "mock_bank", "iM계좌(목업)"),
-            _f("minus_limit", "보유 마통 약정(참고)", bank.unused_minus_limit, "mock_bank", "iM계좌(목업)"),
+            _f("income", "연 소득 (참고)", inc.value if inc else "",
+               "memory_note" if inc else "mock_bank", "기억 노트" if inc else "직접 선택",
+               placeholder="연 소득 구간을 입력하거나 고르세요",
+               suggestions=[
+                   *([_s(inc.value, "기억 노트 저장값", "memory_note", "기억 노트")] if inc else []),
+                   _s("3,500만 원", "사회초년생 평균 구간", "mock_bank", "추천 구간"),
+                   _s("5,000만 원", "3년 차 직장인 구간", "mock_bank", "추천 구간"),
+               ]),
+            _f("deposit", "희망 보증금·자금", dep_val, dep_src, dep_lbl,
+               placeholder="필요 금액을 입력하거나 고르세요",
+               suggestions=[
+                   _s("1억 5,000만 원", "청년 원룸·오피스텔 평균", "mock_bank", "추천 예시"),
+                   _s("2억 원", "청년 전세 보증금 구간", "mock_bank", "추천 예시"),
+                   _s("3,000만 원", "생활·신용 자금 조회", "mock_bank", "추천 예시"),
+               ]),
+            _f("credit_score", "참고 신용점수", bank.credit_score_kcb, "mock_bank", "iM계좌(목업)",
+               suggestions=[_s(bank.credit_score_kcb, "마이데이터 참고값", "mock_bank", "iM계좌(목업)")]),
+            _f("minus_limit", "보유 마통 약정(참고)", bank.unused_minus_limit, "mock_bank", "iM계좌(목업)",
+               suggestions=[
+                   _s(bank.unused_minus_limit, "현재 보유 약정", "mock_bank", "iM계좌(목업)"),
+                   _s("0원 (해지 예정)", "한도 정리 시뮬레이션", "chat_context", "비교 옵션"),
+               ]),
         ]
         if reg:
             fields.append(_f("region", "거주 지역", reg.value, "memory_note", "기억 노트"))
@@ -198,6 +260,114 @@ def build_prefill(
             title="iM 원샷한도조회 사전 입력 (참고용)",
             fields=fields,
             disclaimer="사전 입력 값은 조회 편의를 위한 초안이며, 실제 한도·금리는 공식 원샷한도조회 심사 결과로 확정돼요.",
+            scope_ai="상담·기억 노트 기반 조회 조건 초안 입력 (빈칸 자동완성 · 수정 가능)",
+            scope_user="개인신용정보 조회 동의 · 본인 인증 · 은행 코어 한도·금리 확정",
+            confirm_label="공식 원샷한도조회로 넘기기 (데모)",
+        )
+
+    if tool_name == "jeonse_loan_apply":
+        inc = mem.get("profile.income_band")
+        dep = mem.get("housing.deposit")
+        dep_val = dep.value if dep else (_extract_eok_amount(user_text) or "")
+        dep_src = "memory_note" if dep else ("chat_context" if dep_val else "mock_bank")
+        dep_lbl = "기억 노트" if dep else ("대화 맥락" if dep_val else "직접 선택")
+        return PrefillPayload(
+            title="iM 무방문전세대출 사전 입력 초안",
+            fields=[
+                _f("product_track", "상품 경로 선택", "", "mock_bank", "직접 선택",
+                   placeholder="원하는 상품 경로를 선택하세요",
+                   suggestions=[
+                       _s("iM 무방문전세대출 (HF · 보증금 80~90% 최대 2.2억)", "비대면 즉시 완결", "mock_bank", "비대면 즉시"),
+                       _s("iM 무방문전세대출 (SGI · 아파트 최대 5억)", "고액 보증금 비대면", "mock_bank", "비대면 고액"),
+                       _s("청년 버팀목 기금 (기금e든든 + 지점 방문)", "요건 충족 시 최저금리 우선 비교", "chat_context", "정책기금 비교"),
+                   ]),
+                _f("deposit", "임차 보증금", dep_val, dep_src, dep_lbl,
+                   placeholder="임차 보증금을 입력하거나 고르세요",
+                   suggestions=[
+                       *([_s(dep.value, "기억 노트 저장값", "memory_note", "기억 노트")] if dep else []),
+                       _s("1억 5,000만 원", "2030 원룸·투룸 예시", "mock_bank", "추천 예시"),
+                       _s("2억 원", "청년 전세 주요 구간", "mock_bank", "추천 예시"),
+                   ]),
+                _f("loan_amount", "희망 대출 금액", chat_amt or "", "chat_context" if chat_amt else "mock_bank",
+                   "대화 맥락" if chat_amt else "직접 선택",
+                   placeholder="희망 대출액을 입력하거나 고르세요",
+                   suggestions=[
+                       _s("1억 2,000만 원", "보증금 1.5억의 80% 이내", "mock_bank", "추천 예시"),
+                       _s("1억 6,000만 원", "보증금 2억의 80% 이내", "mock_bank", "추천 예시"),
+                   ]),
+                _f("income", "연 소득 (참고)", inc.value if inc else "",
+                   "memory_note" if inc else "mock_bank", "기억 노트" if inc else "직접 선택",
+                   placeholder="연 소득을 입력하거나 고르세요",
+                   suggestions=[
+                       *([_s(inc.value, "기억 노트 저장값", "memory_note", "기억 노트")] if inc else []),
+                       _s("3,500만 원", "청년 버팀목·일반 비교 구간", "mock_bank", "추천 구간"),
+                       _s("5,000만 원", "일반 직장인 구간", "mock_bank", "추천 구간"),
+                   ]),
+                _f("move_in_date", "잔금 예정일", "", "mock_bank", "직접 선택",
+                   placeholder="잔금 예정일을 입력하거나 고르세요", required=False,
+                   suggestions=[
+                       _s("다음 달 말 (약 30일 후)", "임대차 잔금 D-30", "mock_bank", "추천 일정"),
+                       _s("2개월 후", "이사 사전 한도 확인", "mock_bank", "추천 일정"),
+                       _s("일정 미정 · 한도 먼저 확인", "사전 가조회용", "chat_context", "선택 옵션"),
+                   ]),
+            ],
+            disclaimer="AI기본법 고영향 AI 경계에 따라 확정 금리·한도 산출과 승인은 은행 공식 심사 엔진에서만 이뤄져요.",
+            scope_ai="상품 경로·보증금·소득 초안 입력 (빈칸 자동완성 · 모든 항목 수정 가능)",
+            scope_user="보증기관(HF/SGI) 심사 · 신용조회 동의 · 임대차계약서 진위확인 · 전자서명",
+            confirm_label="공식 전세대출 심사 화면으로 (데모)",
+            consent_text="초안 항목을 직접 확인·선택했으며, 공식 심사 화면으로 이동할게요.",
+        )
+
+    if tool_name == "deposit_collateral_loan":
+        all_man = _AMT_MAN_RE.findall(user_text or "")
+        amt = f"{int(all_man[-1]) * 10000:,}원" if all_man else "1,000,000원"
+        amt_src = "chat_context" if all_man else "mock_bank"
+        amt_lbl = "대화 맥락" if chat_amt else "예시 제안"
+        term = _extract_term(user_text) or "14일 (2주)"
+        term_src = "chat_context" if _extract_term(user_text) else "mock_bank"
+        term_lbl = "대화 맥락" if _extract_term(user_text) else "예시 제안"
+        return PrefillPayload(
+            title="iM 예적금담보대출 사전 입력 초안",
+            fields=[
+                _f("collateral", "담보 대상 적금·예금",
+                   f"{bank.savings_product} · 납입 {bank.savings_balance_krw:,}원",
+                   "mock_bank", "iM계좌(목업)",
+                   suggestions=[
+                       _s(f"{bank.savings_product} · 납입 {bank.savings_balance_krw:,}원", "현재 보유 적금 (담보 95% 이내)", "mock_bank", "iM계좌(목업)"),
+                       _s("iM 정기예금(1년) · 잔액 5,000,000원", "보유 예금 예시", "mock_bank", "iM계좌(목업)"),
+                   ]),
+                _f("loan_amount", "희망 대출 금액", amt, amt_src, amt_lbl,
+                   placeholder="필요 금액을 입력하거나 고르세요",
+                   suggestions=[
+                       _s("1,000,000원", "14일 단기 급전 예시", "chat_context", "대화 맥락"),
+                       _s("500,000원", "소액 단기 자금", "mock_bank", "추천 금액"),
+                       _s("1,710,000원", "납입액 180만 원의 95% 한도", "mock_bank", "최대 한도"),
+                   ]),
+                _f("expected_term", "예상 이용 기간", term, term_src, term_lbl,
+                   placeholder="이용 기간을 입력하거나 고르세요",
+                   suggestions=[
+                       _s("14일 (2주)", "앱 +1.0%p 기준 이자 약 2,000원대", "chat_context", "단기 추천"),
+                       _s("30일 (1개월)", "만기일까지 단기 브릿지", "mock_bank", "추천 기간"),
+                   ]),
+                _f("repay_type", "상환 방식 선택", "", "mock_bank", "직접 선택",
+                   placeholder="상환 방식을 선택하세요",
+                   suggestions=[
+                       _s("만기일시상환 (중도상환수수료 0원 · 앱 +1.0%p)", "단기 상환 유리 · 창구 대비 0.2%p 우대", "mock_bank", "추천 방식"),
+                       _s("수시상환·통장대출 방식 (+2.0%p)", "필요한 날만 수시 인출", "mock_bank", "비교 옵션"),
+                   ]),
+                _f("deposit_account", "입금 받을 계좌",
+                   f"{bank.main_account} · 잔액 {bank.main_balance_krw:,}원",
+                   "mock_bank", "iM계좌(목업)",
+                   suggestions=[
+                       _s(f"{bank.main_account} · 잔액 {bank.main_balance_krw:,}원", "주거래 입출금 계좌", "mock_bank", "iM계좌(목업)"),
+                       _s(f"{bank.emergency_box} · 현재 {bank.emergency_box_balance_krw:,}원", "비상금 파킹 계좌", "mock_bank", "iM계좌(목업)"),
+                   ]),
+            ],
+            disclaimer="적용 금리(약정이율+앱 1.0%p)와 미상환 시 만기 예적금 상계 조건은 공식 신청 화면에서 반드시 확인해 주세요.",
+            scope_ai="보유 적금·희망 금액·입금 계좌 초안 채움 (클릭해 수정 · 상환방식 직접 선택)",
+            scope_user="확정 금리·담보 설정·상계 조건 확인 · 약관 동의 · 본인 인증 실행",
+            confirm_label="공식 예적금담보대출 신청으로 (데모)",
+            consent_text="가산금리 및 만기 상계 안내를 확인했고, 공식 신청 화면으로 이동할게요.",
         )
 
     if tool_name == "fx_exchange":

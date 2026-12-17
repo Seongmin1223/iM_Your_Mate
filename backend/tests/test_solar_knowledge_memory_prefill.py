@@ -112,6 +112,7 @@ async def test_baze_stops_immediately_on_401_and_falls_back_400_to_json_object()
     assert formats == [("gemini-4-hydrogen", "json_schema"), ("gemini-4-hydrogen", "json_object")]
 
 
+
 @pytest.mark.anyio
 async def test_solar_generate_turn_sends_structured_schema_and_parses():
     seen = {}
@@ -544,3 +545,38 @@ def test_prefill_combines_memory_notes_and_mock_bank(client):
     fx_map = {f.key: f for f in fx_pf.fields}
     assert fx_map["currency"].source == "trigger_slot" and "889" in fx_map["currency"].value
     assert fx_map["trip"].source == "memory_note" and "오사카" in fx_map["trip"].value
+
+
+def test_deposit_and_jeonse_prefill_with_autofill_suggestions_and_delegation_scope(client):
+    # 1) 우디(C) 적금 중도해지 고민 → 예적금담보대출 Pre-fill 초안 + 상환방식은 빈칸(사용자 선택·자동완성 후보)
+    r_woody = client.post("/api/chat", json={
+        "daily_mate": "dandi",
+        "target_character": "woody",
+        "message": "세븐적금 180만 원 모았는데 100만 원 2주 급해, 깰까?",
+    }).json()
+    tc = r_woody["turn"]["tool_call"]
+    assert tc and tc["name"] == "deposit_collateral_loan" and tc["requires_confirmation"] is True
+    pf = tc["prefill"]
+    assert pf["scope_ai"] and pf["scope_user"]
+    by_key = {f["key"]: f for f in pf["fields"]}
+    assert "세븐적금" in by_key["collateral"]["value"]
+    assert by_key["loan_amount"]["value"] == "1,000,000원"
+    assert by_key["expected_term"]["value"] == "14일 (2주)"
+    assert by_key["repay_type"]["value"] == ""  # 사용자에게 선택을 넘김
+    assert len(by_key["repay_type"]["suggestions"]) >= 2
+
+    # 2) 똑디(A) 전세대출 질문 → 무방문전세대출 Pre-fill 초안 + 상품 경로는 빈칸(버팀목 vs HF/SGI 사용자 선택)
+    r_ttokdi = client.post("/api/chat", json={
+        "session_id": r_woody["session_id"],
+        "target_character": "ttokdi",
+        "message": "보증금 2억 전세대출 알아보고 있어",
+    }).json()
+    tc2 = r_ttokdi["turn"]["tool_call"]
+    assert tc2 and tc2["name"] == "jeonse_loan_apply" and tc2["requires_confirmation"] is True
+    pf2 = {f["key"]: f for f in tc2["prefill"]["fields"]}
+    assert pf2["product_track"]["value"] == ""
+    assert any("버팀목" in s["value"] for s in pf2["product_track"]["suggestions"])
+    assert any("무방문전세대출" in s["value"] for s in pf2["product_track"]["suggestions"])
+    assert "2억" in pf2["deposit"]["value"]
+    assert pf2["income"]["value"] == "" and len(pf2["income"]["suggestions"]) >= 2
+

@@ -13,6 +13,7 @@ const CTA = {
 const TOOL = {
   quick_transfer: "원탭 퀵이체", moim_account: "AI 모임통장", emergency_box_save: "비상금박스 저축",
   balance_fill: "잔액 채우기", set_goal: "목표 적금 설정", oneshot_limit_check: "원샷 한도조회",
+  jeonse_loan_apply: "무방문전세대출 사전 입력", deposit_collateral_loan: "예적금담보대출 사전 입력",
   fx_exchange: "외화 환전",
 };
 
@@ -498,17 +499,18 @@ function toolCard(tool) {
     const box = el("div", "prefill-preview");
     tool.prefill.fields.slice(0, 3).forEach((f) => {
       const line = el("div", "pf-line");
+      const valText = f.value ? f.value : (f.suggestions?.length ? "직접 선택 · 자동완성" : "직접 입력");
       line.append(
         el("span", "pf-lbl", f.label),
-        el("b", "pf-val", f.value),
-        el("span", `pf-src ${f.source}`, f.source_label),
+        el("b", `pf-val${f.value ? "" : " empty"}`, valText),
+        el("span", `pf-src ${f.value ? f.source : "pick"}`, f.value ? f.source_label : "선택 필요"),
       );
       box.appendChild(line);
     });
     card.appendChild(box);
   }
   const btns = el("div", "btns");
-  const ok = el("button", "btn primary", tool.prefill ? "사전 입력 확인" : "확인하고 실행");
+  const ok = el("button", "btn primary", tool.prefill ? "사전 입력 확인 · 수정" : "확인하고 실행");
   const skip = el("button", "btn ghost", "다음에");
   ok.onclick = () => {
     if (tool.prefill) {
@@ -549,23 +551,143 @@ function ctaCard(name) {
   return card;
 }
 
+const PF_ICON = { mock_bank: "🏦", memory_note: "🧠", chat_context: "💬", trigger_slot: "🔔" };
+
 function openPrefillSheet(payload, onConfirm) {
   $("#prefill-title").textContent = payload.title;
   $("#prefill-sub").textContent = payload.disclaimer || "";
+  $("#pf-scope-ai").textContent = payload.scope_ai || "대화·기억·보유 계좌 기반 초안 채움 (클릭해 수정)";
+  $("#pf-scope-user").textContent = payload.scope_user || "최종 조건 확인 · 약관 동의 · 본인 인증 및 공식 심사";
+  $("#prefill-consent-text").textContent = payload.consent_text || "위 입력 내용을 직접 확인했고, 공식 확인 단계로 진행할게요.";
+  const consent = $("#prefill-consent");
+  const confirmBtn = $("#prefill-confirm");
+  consent.checked = false;
+  confirmBtn.textContent = payload.confirm_label || "본인 확인 후 실행 (데모)";
+  confirmBtn.disabled = true;
+
   const box = $("#prefill-fields");
   box.innerHTML = "";
+  const closeAllPops = () => box.querySelectorAll(".pf-autofill").forEach((p) => p.classList.add("hidden"));
+  const syncConfirmState = () => {
+    const missingReq = [...box.querySelectorAll("input[data-required='true']")].some((i) => !i.value.trim());
+    confirmBtn.disabled = !consent.checked || missingReq;
+  };
+  consent.onchange = syncConfirmState;
+
   payload.fields.forEach((f) => {
-    const row = el("label", "pf-field");
+    const origValue = f.value || "";
+    const row = el("div", "pf-field");
     const head = el("div", "pf-field-head");
-    head.append(el("span", "", f.label), el("span", `pf-src ${f.source}`, f.source_label));
+    const lbl = el("span", "pf-label");
+    lbl.textContent = f.label;
+    if (f.required !== false) lbl.appendChild(el("em", "pf-req", " *"));
+    const badge = el("span", `pf-src ${origValue ? f.source : "pick"}`, origValue ? f.source_label : "선택 필요");
+    head.append(lbl, badge);
+
+    const wrap = el("div", `pf-input-wrap${origValue ? " is-prefilled" : " is-empty"}`);
     const input = el("input");
     input.type = "text";
-    input.value = f.value;
-    row.append(head, input);
+    input.value = origValue;
+    input.placeholder = f.placeholder || `${f.label} 입력`;
+    input.dataset.required = f.required === false ? "false" : "true";
+    input.autocomplete = "off";
+
+    const actions = el("div", "pf-input-actions");
+    const clearBtn = el("button", `pf-mini-btn clear${origValue ? "" : " hidden"}`, "✕");
+    clearBtn.type = "button";
+    clearBtn.setAttribute("aria-label", `${f.label} 지우기`);
+    actions.appendChild(clearBtn);
+
+    const hasSug = Array.isArray(f.suggestions) && f.suggestions.length > 0;
+    let sugBtn = null;
+    let pop = null;
+    if (hasSug) {
+      sugBtn = el("button", "pf-mini-btn sug", origValue ? "변경 ▾" : "자동완성 ▾");
+      sugBtn.type = "button";
+      actions.appendChild(sugBtn);
+
+      pop = el("div", "pf-autofill hidden");
+      const popHead = el("div", "pf-af-head");
+      popHead.append(el("span", "pf-af-title", "✦ iM 메이트 자동완성"), el("span", "pf-af-sub", "탭해서 채우기"));
+      pop.appendChild(popHead);
+      f.suggestions.forEach((s) => {
+        const opt = el("button", "pf-opt");
+        opt.type = "button";
+        const ico = el("span", "pf-opt-ico", PF_ICON[s.source] || "✦");
+        const body = el("span", "pf-opt-body");
+        body.append(el("b", "", s.value));
+        if (s.hint) body.append(el("small", "", s.hint));
+        const tag = el("span", `pf-src ${s.source || "mock_bank"}`, s.source_label || "제안");
+        opt.append(ico, body, tag);
+        opt.onmousedown = (ev) => ev.preventDefault();
+        opt.onclick = () => {
+          input.value = s.value;
+          wrap.classList.remove("is-empty", "is-edited");
+          wrap.classList.add("is-prefilled");
+          badge.className = `pf-src ${s.source || "mock_bank"}`;
+          badge.textContent = s.source_label || "자동완성";
+          clearBtn.classList.remove("hidden");
+          if (sugBtn) sugBtn.textContent = "변경 ▾";
+          pop.classList.add("hidden");
+          syncConfirmState();
+        };
+        pop.appendChild(opt);
+      });
+    }
+
+    const updateState = () => {
+      const val = input.value.trim();
+      clearBtn.classList.toggle("hidden", !val);
+      if (sugBtn) sugBtn.textContent = val ? "변경 ▾" : "자동완성 ▾";
+      if (!val) {
+        wrap.classList.remove("is-prefilled", "is-edited");
+        wrap.classList.add("is-empty");
+        badge.className = "pf-src pick";
+        badge.textContent = "선택 필요";
+        if (pop) { closeAllPops(); pop.classList.remove("hidden"); }
+      } else if (val !== origValue) {
+        wrap.classList.remove("is-prefilled", "is-empty");
+        wrap.classList.add("is-edited");
+        badge.className = "pf-src edited";
+        badge.textContent = "직접 수정됨";
+      } else {
+        wrap.classList.remove("is-empty", "is-edited");
+        wrap.classList.add("is-prefilled");
+        badge.className = `pf-src ${f.source}`;
+        badge.textContent = f.source_label;
+      }
+      syncConfirmState();
+    };
+
+    input.onfocus = () => {
+      closeAllPops();
+      if (pop && !input.value.trim()) pop.classList.remove("hidden");
+    };
+    input.oninput = updateState;
+    clearBtn.onclick = () => {
+      input.value = "";
+      updateState();
+      input.focus();
+    };
+    if (sugBtn && pop) {
+      sugBtn.onmousedown = (ev) => ev.preventDefault();
+      sugBtn.onclick = () => {
+        const wasHidden = pop.classList.contains("hidden");
+        closeAllPops();
+        if (wasHidden) pop.classList.remove("hidden");
+      };
+    }
+
+    wrap.append(input, actions);
+    row.append(head, wrap);
+    if (pop) row.appendChild(pop);
     box.appendChild(row);
   });
+
+  box.onmousedown = (e) => { if (!e.target.closest(".pf-field")) closeAllPops(); };
   S.prefillDone = onConfirm || null;
   $("#prefill-sheet").classList.remove("hidden");
+  syncConfirmState();
 }
 
 async function confirmPrefill() {

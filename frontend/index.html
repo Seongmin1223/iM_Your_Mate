@@ -300,13 +300,25 @@
 
     <!-- 사전 입력(Pre-fill) 확인 시트 -->
     <div id="prefill-sheet" class="sheet-backdrop hidden">
-      <div class="sheet tall" role="dialog" aria-label="사전 입력 확인">
+      <div class="sheet tall pf-sheet" role="dialog" aria-label="사전 입력 확인">
+        <div class="pf-top-row">
+          <span class="pf-pill">AI 사전 입력 초안</span>
+          <span class="pf-hint-top">탭해서 자유롭게 수정할 수 있어요</span>
+        </div>
         <div class="sheet-title" id="prefill-title">사전 입력 확인</div>
         <p class="sheet-sub" id="prefill-sub"></p>
         <div id="prefill-fields" class="prefill-fields"></div>
+        <div id="prefill-scope" class="pf-scope">
+          <div class="pf-scope-row"><span class="pf-scope-badge ai">AI 초안</span><span id="pf-scope-ai"></span></div>
+          <div class="pf-scope-row"><span class="pf-scope-badge bank">은행 코어</span><span id="pf-scope-user"></span></div>
+        </div>
+        <label class="pf-consent">
+          <input type="checkbox" id="prefill-consent">
+          <span id="prefill-consent-text">위 입력 내용을 직접 확인했고, 공식 확인 단계로 진행할게요.</span>
+        </label>
         <div class="btns prefill-actions">
           <button class="btn ghost" data-close="prefill-sheet">닫기</button>
-          <button class="btn primary" id="prefill-confirm">본인 확인 후 실행 (데모)</button>
+          <button class="btn primary" id="prefill-confirm" disabled>본인 확인 후 실행 (데모)</button>
         </div>
       </div>
     </div>
