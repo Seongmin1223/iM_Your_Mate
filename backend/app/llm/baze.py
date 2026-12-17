@@ -37,6 +37,22 @@ DEFAULT_BAZE_MODELS: tuple[str, ...] = (
     "gpt-6-sol",
     "gpt-6.1-sol",
 )
+DEFAULT_BAZE_LIGHT_MODELS: tuple[str, ...] = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+    "gpt-5.4-mini",
+)
+
+
+def is_light_turn(ctx: TurnContext) -> bool:
+    """티어드 라우팅 분기: 순수 일상 수다·인사만 Tier 1 경량 모델, 금융·전문·위험은 Tier 2 고성능 모델."""
+    if ctx.mode != "daily" or ctx.handoff_from or ctx.route.risk_tags:
+        return False
+    return ctx.route.domain == Domain.SMALLTALK and ctx.situation in ("chat", "welcome_back", "mate_greeting")
+
+
+def _dedupe_chain(primary: Sequence[str], fallback: Sequence[str]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys([*primary, *fallback]))
 
 
 class BazeError(RuntimeError):
@@ -62,6 +78,7 @@ class BazeGenerator:
         timeout: float = 30.0,
         *,
         base_url: str = "https://api.baze.co/v1/gateway",
+        light_models: Sequence[str] | None = None,
         classify_models: Sequence[str] | None = None,
         reasoning_effort: str = "low",
         client: httpx.AsyncClient | None = None,
@@ -71,12 +88,20 @@ class BazeGenerator:
         cleaned = tuple(m.strip() for m in models if m.strip())
         if not cleaned:
             raise ValueError("BAZE_MODELS 가 비어 있음")
+        light_cleaned = tuple(m.strip() for m in (light_models or ()) if m.strip())
+        cls_cleaned = tuple(m.strip() for m in (classify_models or ()) if m.strip())
         self.api_key = api_key
         self.models = cleaned
-        self.classify_models = tuple(m.strip() for m in (classify_models or cleaned) if m.strip()) or cleaned
+        # light_models 를 명시하면 Tier 1 체인(실패 시 Tier 2 자동 폴백), 미지정이면 Tier 2 단독
+        self.light_models = _dedupe_chain(light_cleaned, cleaned) if light_cleaned else cleaned
+        self.classify_models = (
+            _dedupe_chain(cls_cleaned, cleaned) if cls_cleaned
+            else self.light_models
+        )
         self.base_url = base_url.rstrip("/")
         self.reasoning_effort = reasoning_effort
         self.last_model = cleaned[0]
+        self.last_tier = "tier2"
         # BAZE 게이트웨이의 trailing slash 리다이렉트(301/307)에서도 POST 본문을 잃지 않도록 follow_redirects=True
         self._client = client or httpx.AsyncClient(timeout=timeout, follow_redirects=True)
 
@@ -139,10 +164,12 @@ class BazeGenerator:
         schema: dict[str, Any],
         temperature: float,
         max_tokens: int,
+        *,
+        use_reasoning: bool = True,
     ) -> dict[str, Any]:
         payload = self._build_payload(
             model, messages, schema_name, schema, temperature, max_tokens,
-            strict_schema=True, use_reasoning=True,
+            strict_schema=True, use_reasoning=use_reasoning,
         )
         started = time.perf_counter()
         resp = await self._client.post(self._chat_url, headers=self._headers(), json=payload)
@@ -181,15 +208,25 @@ class BazeGenerator:
         *,
         max_tokens: int,
         models: Sequence[str],
+        tier: str = "tier2",
+        use_reasoning: bool = True,
     ) -> dict[str, Any]:
         errors: list[str] = []
         last_status: int | None = None
         for idx, model in enumerate(models):
             try:
-                out = await self._try_model(model, messages, schema_name, schema, temperature, max_tokens)
+                # Tier 1 경량 체인에서 Tier 2 추론 모델로 폴백된 경우엔 reasoning 과 출력 한도를 다시 확보한다
+                is_tier2_model = tier == "tier1" and model in self.models
+                model_reasoning = use_reasoning or is_tier2_model
+                model_max_tokens = max(max_tokens, 4096) if is_tier2_model else max_tokens
+                out = await self._try_model(
+                    model, messages, schema_name, schema, temperature, model_max_tokens,
+                    use_reasoning=model_reasoning,
+                )
                 self.last_model = model
+                self.last_tier = "tier2" if is_tier2_model else tier
                 if idx > 0:
-                    log.warning("baze 페일오버 성공: %s → %s", models[0], model)
+                    log.warning("baze 페일오버 성공 (%s): %s → %s", self.last_tier, models[0], model)
                 return out
             except BazeError as e:
                 last_status = e.status
@@ -204,14 +241,17 @@ class BazeGenerator:
 
     async def generate_turn(self, ctx: TurnContext) -> MateTurn:
         c = ctx.character
+        light = is_light_turn(ctx)
         raw = await self._call_chain(
             build_messages(ctx),
             "mate_turn",
             turn_json_schema(list(c.stickers)),
             c.temperature,
-            # BAZE 문서 권고: 추론 모델은 사고 토큰이 max_tokens 에 포함되므로 넉넉히 부여
-            max_tokens=8192,
-            models=self.models,
+            # Tier 1 경량은 추론 없이 빠르게, Tier 2 전문 상담은 사고 토큰 여유(8192) 부여
+            max_tokens=2048 if light else 8192,
+            models=self.light_models if light else self.models,
+            tier="tier1" if light else "tier2",
+            use_reasoning=not light,
         )
         tc = raw.get("tool_call")
         if not tc or tc.get("name") in (None, "none"):
@@ -231,8 +271,10 @@ class BazeGenerator:
             "bridge_line",
             bridge_json_schema(list(frm.stickers)),
             min(1.0, frm.temperature + 0.2),
-            max_tokens=4096,
-            models=self.models,
+            max_tokens=1024,
+            models=self.light_models,
+            tier="tier1",
+            use_reasoning=False,
         )
         return BridgeLine.model_validate(raw)
 
@@ -244,7 +286,9 @@ class BazeGenerator:
             "route_classify",
             CLASSIFY_JSON_SCHEMA,
             0.0,
-            max_tokens=4096,
+            max_tokens=512 if self.classify_models != self.models else 4096,
             models=self.classify_models,
+            tier="tier1",
+            use_reasoning=False,
         )
         return Domain(raw["domain"]), max(0.0, min(1.0, float(raw["confidence"])))

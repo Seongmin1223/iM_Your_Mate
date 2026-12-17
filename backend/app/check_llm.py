@@ -29,7 +29,7 @@ async def main() -> None:
     provider = s.resolved_provider
     if provider == "baze":
         key = s.baze_api_key
-        model = " → ".join(s.baze_models)
+        model = f"Tier1({' → '.join(s.baze_light_models)}) / Tier2({' → '.join(s.baze_models)})"
         cls_model = " → ".join(s.baze_classify_models)
     elif provider == "solar":
         key, model, cls_model = s.upstage_api_key, s.solar_model, s.solar_classify_model

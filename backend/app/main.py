@@ -55,6 +55,7 @@ def build_generator(settings: Settings) -> TurnGenerator:
             settings.baze_models,
             settings.llm_timeout_sec,
             base_url=settings.baze_base_url,
+            light_models=settings.baze_light_models,
             classify_models=settings.baze_classify_models,
             reasoning_effort=settings.baze_reasoning_effort,
         )

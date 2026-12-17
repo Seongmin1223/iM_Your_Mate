@@ -77,8 +77,9 @@ iM뱅크 2030 대상 캐릭터 금융 메이트. 사용자가 고른 1명이 **�
 
 - `TurnGenerator` 인터페이스(`backend/app/llm/base.py`)로 프로바이더를 분리했다. `LLM_PROVIDER=auto` 기준 우선순위는 **`BAZE_API_KEY` → `baze` > `UPSTAGE_API_KEY` → `solar` > `GEMINI_API_KEY` → `gemini` > `demo`(오프라인 목업)** 이다.
 - **BAZE API Gateway (`backend/app/llm/baze.py`)**:
-  - 하나의 `BAZE_API_KEY`로 `https://api.baze.co/v1/gateway/chat/completions/`를 호출하며, 아래 **6개 모델 우선순위 폴백 체인**(`BAZE_MODELS`)을 기본 적용한다:
-    `gemini-4-hydrogen` → `gemini-4-neon` → `gpt-6-luna` → `gpt-6.1-terra` → `gpt-6-sol` → `gpt-6.1-sol`
+  - 하나의 `BAZE_API_KEY`로 **티어드 라우팅 + 우선순위 폴백**을 동시 수행한다:
+    - **Tier 1 경량 (`BAZE_LIGHT_MODELS`)**: 분류·순수 일상 수다·짧은 전환 대사 → `gemini-3.5-flash-lite` → `gemini-3.5-flash` → `gpt-5.4-mini` (추론 생략으로 저지연 응답, 전부 실패 시 Tier 2로 자동 폴백)
+    - **Tier 2 고성능 (`BAZE_MODELS`)**: A~D 전문 상담·지식팩 분석·생활 금융·사기/위험 대응 → `gemini-4-hydrogen` → `gemini-4-neon` → `gpt-6-luna` → `gpt-6.1-terra` → `gpt-6-sol` → `gpt-6.1-sol`
   - 403/404/429/5xx·타임아웃·파싱 실패 시 다음 우선순위 모델로 자동 페일오버하고, 401(인증 실패)은 즉시 중단한다.
   - BAZE 게이트웨이 규격에 맞춰 Gemini 4 / GPT-6 계열은 `temperature`를 생략하고, 추론 토큰 예산을 고려해 `max_tokens`(4096~8192)와 `reasoning_effort=low`를 적용한다.
 - **Upstage Solar (`backend/app/llm/solar.py`)**:

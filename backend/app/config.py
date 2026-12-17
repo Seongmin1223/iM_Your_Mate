@@ -23,6 +23,12 @@ DEFAULT_BAZE_MODELS: tuple[str, ...] = (
     "gpt-6-sol",
     "gpt-6.1-sol",
 )
+# Tier 1 경량 모델 체인: 분류·순수 일상 수다·짧은 전환 대사용 (전부 실패 시 Tier 2 로 자동 폴백)
+DEFAULT_BAZE_LIGHT_MODELS: tuple[str, ...] = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+    "gpt-5.4-mini",
+)
 
 DEFAULT_SESSION_DB = str(Path(__file__).resolve().parents[1] / "data" / "sessions.db")
 
@@ -44,11 +50,12 @@ def _csv(raw: str | None, default: tuple[str, ...]) -> tuple[str, ...]:
 @dataclass(frozen=True)
 class Settings:
     llm_provider: Provider = "auto"
-    # BAZE API Gateway (하나의 키로 Gemini 4 / GPT-6 우선순위 폴백)
+    # BAZE API Gateway (Tier 1 경량 ↔ Tier 2 고성능 6종 티어드 라우팅 + 자동 폴백)
     baze_api_key: str = ""
     baze_base_url: str = "https://api.baze.co/v1/gateway"
     baze_models: tuple[str, ...] = DEFAULT_BAZE_MODELS
-    baze_classify_models: tuple[str, ...] = DEFAULT_BAZE_MODELS
+    baze_light_models: tuple[str, ...] = DEFAULT_BAZE_LIGHT_MODELS
+    baze_classify_models: tuple[str, ...] = DEFAULT_BAZE_LIGHT_MODELS
     baze_reasoning_effort: str = "low"
     # Upstage Solar (OpenAI 호환 REST)
     upstage_api_key: str = ""
@@ -112,12 +119,14 @@ class Settings:
     def from_env(cls) -> "Settings":
         e = os.environ
         baze_models = _csv(e.get("BAZE_MODELS"), DEFAULT_BAZE_MODELS)
+        baze_light = _csv(e.get("BAZE_LIGHT_MODELS"), DEFAULT_BAZE_LIGHT_MODELS)
         return cls(
             llm_provider=e.get("LLM_PROVIDER", "auto"),  # type: ignore[arg-type]
             baze_api_key=e.get("BAZE_API_KEY", ""),
             baze_base_url=e.get("BAZE_BASE_URL", "https://api.baze.co/v1/gateway"),
             baze_models=baze_models,
-            baze_classify_models=_csv(e.get("BAZE_CLASSIFY_MODELS"), baze_models),
+            baze_light_models=baze_light,
+            baze_classify_models=_csv(e.get("BAZE_CLASSIFY_MODELS"), baze_light),
             baze_reasoning_effort=e.get("BAZE_REASONING_EFFORT", "low"),
             upstage_api_key=e.get("UPSTAGE_API_KEY") or e.get("SOLAR_API_KEY", ""),
             solar_model=e.get("SOLAR_MODEL", "solar-pro-4"),
