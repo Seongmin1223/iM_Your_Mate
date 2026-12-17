@@ -77,32 +77,49 @@ def estimate_turn_tokens(
     handoff_cta: str = "none",
     has_knowledge: bool = False,
     notification_action: str | None = None,
+    task_step: int = 0,
 ) -> tuple[int, str]:
-    """작업 무게에 따른 모의 토큰 소모량(가벼운 수다 15 ~ 전문 과업 100)을 산정한다."""
+    """작업 무게와 과업 진행 단계에 따라 모의 토큰을 점진 차감한다.
+
+    멀티턴 전문 과업 1건 기준: 제안(15) + 첫 상담(45~60) + 후속 2턴(20×2) + 실행 확인(10) ≈ 100~115토큰
+    → 하루 기본 600토큰으로 실제 과업 약 5~6건을 중간 끊김 없이 수행.
+    """
     if "fraud_damage" in risk_tags:
         return 0, "긴급 사기 대응 (무료 보호)"
     if notification_action:
         if notification_action == "proceed":
-            return 20, "알림 1탭 실행"
+            return 15, "알림 1탭 실행"
         return 0, "알림 응답 (무료)"
     if situation in ("entry", "welcome_back", "mate_greeting"):
         return 0, "대화 전환 · 인사 (무료)"
     if situation == "offer":
-        return 25, "전문 메이트 연결 제안"
+        return 15, "전문 메이트 연결 제안"
 
     if domain == Domain.SMALLTALK:
         if "term_explain" in risk_tags:
-            return 25, "금융 용어 통역"
-        return 15, "일상 수다 · 공감"
+            return 15, "금융 용어 통역"
+        if task_step > 0:
+            return 10, "과업 마무리 인사"
+        return 10, "일상 수다 · 공감"
 
     if domain == Domain.DAILY_MONEY:
         if has_tool:
-            return 60, "생활 금융 · 프리필 준비"
-        return 35, "생활 금융 상담"
+            return 40, "생활 금융 · 프리필 준비"
+        return 25, "생활 금융 상담"
 
-    # 전문 영역 (A~D): 핵심 과업 1건 기준 약 80~100토큰 (하루 600토큰 ≈ 과업 6개)
-    if has_tool or (handoff_cta and handoff_cta != "none"):
-        return 100, "전문 과업 · 금융지식 + 실행 준비"
-    if has_knowledge:
-        return 80, "전문 상담 · 검증 금융지식"
-    return 30, "전문 상담 마무리"
+    # 전문 영역 (A~D): 첫 상담은 45~60토큰, 과업 진행 중 후속 턴은 20~30토큰씩 조금씩 추가 소모
+    has_exec = has_tool or (handoff_cta and handoff_cta != "none")
+    if task_step == 0:
+        if has_exec:
+            return 60, "전문 과업 시작 · 지식팩 + 실행 준비"
+        if has_knowledge:
+            return 45, "전문 과업 시작 · 검증 금융지식"
+        return 35, "전문 과업 시작"
+
+    if has_exec:
+        return 30, "과업 진행 중 · 추가 확인 + 실행 준비"
+    return 20, "과업 진행 중 · 후속 상담"
+
+
+PREFILL_CONFIRM_TOKENS = 10
+PREFILL_CONFIRM_LABEL = "사전 입력 실행 확인"

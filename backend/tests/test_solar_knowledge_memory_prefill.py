@@ -292,13 +292,15 @@ def test_daily_quota_resets_next_day_and_keeps_share_bonus():
     s = Settings(quota_enabled=True, quota_daily_tokens=600, quota_share_tokens=200)
     st = SessionState(id="q1", daily_mate="dandi", active_character="dandi")
 
-    # 작업 무게별 차등 토큰 검증 (가벼운 수다 15 < 용어 25 < 생활금융 60 < 전문과업 100 ≈ 하루 6과업)
+    # 작업 무게 + 과업 진행 단계별 점진 차감 검증 (멀티턴 과업 1건 ≈ 100~115토큰 → 하루 600토큰 ≈ 6과업)
     c_chat, _ = estimate_turn_tokens(domain=Domain.SMALLTALK, situation="chat")
     c_term, _ = estimate_turn_tokens(domain=Domain.SMALLTALK, situation="chat", risk_tags=["term_explain"])
     c_daily, _ = estimate_turn_tokens(domain=Domain.DAILY_MONEY, situation="chat", has_tool=True)
-    c_spec, _ = estimate_turn_tokens(domain=Domain.CREDIT, situation="chat", handoff_cta="oneshot", has_knowledge=True)
+    c_start, _ = estimate_turn_tokens(domain=Domain.CREDIT, situation="chat", handoff_cta="oneshot", has_knowledge=True, task_step=0)
+    c_follow, _ = estimate_turn_tokens(domain=Domain.CREDIT, situation="chat", has_knowledge=True, task_step=1)
+    c_follow_exec, _ = estimate_turn_tokens(domain=Domain.CREDIT, situation="chat", handoff_cta="oneshot", has_knowledge=True, task_step=1)
     c_fraud, _ = estimate_turn_tokens(domain=Domain.SECURITY, situation="chat", risk_tags=["fraud_damage"])
-    assert (c_chat, c_term, c_daily, c_spec, c_fraud) == (15, 25, 60, 100, 0)
+    assert (c_chat, c_term, c_daily, c_start, c_follow, c_follow_exec, c_fraud) == (10, 15, 40, 60, 20, 30, 0)
 
     # 하루 600토큰 = 핵심 과업(100토큰) 6회 수행 후 소진
     assert quota_left(st, s, today="2026-12-17") == 600 and quota_limit(st, s, today="2026-12-17") == 600
@@ -318,23 +320,27 @@ def test_daily_quota_resets_next_day_and_keeps_share_bonus():
 
 
 def test_task_in_progress_never_cuts_off_at_zero_tokens():
-    app = create_app(Settings(**FAST, quota_enabled=True, quota_daily_tokens=80, quota_share_tokens=200),
+    app = create_app(Settings(**FAST, quota_enabled=True, quota_daily_tokens=70, quota_share_tokens=200),
                      generator=DemoGenerator(), serve_frontend=False)
     c = TestClient(app)
 
-    # 1) 일상 메이트에서 전세 상담 제안 → 수락으로 전문 모드 진입 (여기서 80토큰 초과해 0 남음)
+    # 1) 일상 메이트에서 전세 상담 제안(+15) → 수락으로 전문 모드 첫 상담(+60 → 합계 75, 잔여 0)
     r1 = c.post("/api/chat", json={"daily_mate": "woody", "message": "자취방 만기인데 이사 갈까?"}).json()
     sid = r1["session_id"]
-    assert r1["offer"]["to_character"] == "ttokdi" and r1["token_cost"] == 25
+    assert r1["offer"]["to_character"] == "ttokdi" and r1["token_cost"] == 15
 
     r2 = c.post("/api/chat", json={"session_id": sid, "daily_mate": "woody", "accept_offer": True}).json()
-    assert r2["mode"] == "specialist" and r2["quota_left"] == 0
+    assert r2["mode"] == "specialist" and r2["token_cost"] == 60 and r2["quota_left"] == 0
 
-    # 2) 토큰이 0이어도 전문 과업 진행 중에는 끊기지 않고 끝까지 이어진다 (task_grace=True)
+    # 2) 토큰이 0이어도 전문 과업 진행 중 후속 턴(+30)은 끊기지 않고 점진 차감되며 이어진다 (task_grace=True)
     r3 = c.post("/api/chat", json={"session_id": sid, "daily_mate": "woody", "message": "안 쓰는 마통 있는데 DSR 줄어?"})
     assert r3.status_code == 200
     b3 = r3.json()
-    assert b3["mode"] == "specialist" and b3["task_grace"] is True
+    assert b3["mode"] == "specialist" and b3["token_cost"] == 30 and b3["task_grace"] is True
+
+    # 2-b) 사전 입력 확인 시트 실행도 소량(+10) 점진 차감된다
+    pf_ok = c.post(f"/api/sessions/{sid}/prefill/confirm")
+    assert pf_ok.status_code == 200 and pf_ok.json()["token_cost"] == 10
 
     # 3) 과업을 마치고 일상으로 돌아간 뒤 새 잡담을 시작할 때만 429 제한
     r4 = c.post("/api/chat", json={"session_id": sid, "daily_mate": "woody", "target_character": "woody"})

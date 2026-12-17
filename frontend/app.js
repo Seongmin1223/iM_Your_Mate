@@ -557,8 +557,22 @@ function openPrefillSheet(payload, onConfirm) {
   $("#prefill-sheet").classList.remove("hidden");
 }
 
-function confirmPrefill() {
+async function confirmPrefill() {
   $("#prefill-sheet").classList.add("hidden");
+  if (S.session) {
+    try {
+      const res = await fetch(`/api/sessions/${S.session}/prefill/confirm`, { method: "POST" });
+      if (res.ok) {
+        const q = await res.json();
+        S.quotaLeft = q.quota_left;
+        S.quotaLimit = q.quota_limit;
+        S.lastTokenCost = q.token_cost || 0;
+        S.lastTokenLabel = q.token_label || "";
+        S.taskGrace = Boolean(q.task_grace);
+        renderQuota();
+      }
+    } catch { /* 무시 */ }
+  }
   const done = S.prefillDone;
   S.prefillDone = null;
   if (done) done();

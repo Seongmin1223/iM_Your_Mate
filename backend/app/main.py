@@ -19,7 +19,9 @@ from fastapi.staticfiles import StaticFiles
 
 from .characters.registry import CharacterRegistry, load_registry
 from .config import Settings
-from .gateway.quota import can_chat, quota_left, quota_limit, today_kst
+from .gateway.quota import (
+    PREFILL_CONFIRM_LABEL, PREFILL_CONFIRM_TOKENS, can_chat, quota_left, quota_limit, today_kst,
+)
 from .llm.base import TurnGenerator
 from .llm.demo import DemoGenerator
 from .memory.notes import remove_memory_note, upsert_memory_note
@@ -263,6 +265,24 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
         if payload is None:
             raise HTTPException(status_code=404, detail="지원하지 않는 사전 입력 도구")
         return payload
+
+    @app.post("/api/sessions/{session_id}/prefill/confirm")
+    async def confirm_prefill(session_id: str) -> dict:
+        """사전 입력 확인 시트 실행(목업) 시 소량 모의 토큰(+10)을 점진 차감한다."""
+        state = must_get(session_id)
+        today = today_kst()
+        before_left = quota_left(state, settings, today=today)
+        state.sync_quota_day(today)
+        state.daily_tokens_used += PREFILL_CONFIRM_TOKENS
+        store.save(state)
+        after_left = quota_left(state, settings, today=today)
+        return {
+            "quota_left": after_left,
+            "quota_limit": quota_limit(state, settings, today=today),
+            "token_cost": PREFILL_CONFIRM_TOKENS,
+            "token_label": PREFILL_CONFIRM_LABEL,
+            "task_grace": bool(after_left == 0 and (before_left == 0 or state.mode == "specialist")),
+        }
 
     # ---------- 트리거 레이어 ----------
     triggers = orchestrator.triggers

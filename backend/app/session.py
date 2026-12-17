@@ -63,6 +63,8 @@ class SessionState:
     quota_date: str = ""
     daily_tokens_used: int = 0
     daily_shares: int = 0
+    # 현재 진행 중인 전문 과업 내 누적 본론 턴 수 (첫 턴 vs 후속 턴 차등 토큰용)
+    task_turns: int = 0
     # 트리거 레이어: 대화 중 동의한 구독, 발생한 알림, 아직 답하지 않은 구독 제안, 거절한 구독 종류
     subscriptions: list[Subscription] = field(default_factory=list)
     notifications: list[Notification] = field(default_factory=list)
@@ -95,6 +97,7 @@ class SessionState:
         self.return_stack = []
         self.mode = "daily"
         self.active_character = self.daily_mate
+        self.task_turns = 0
 
     def add_chemi(self, character: str, delta: int) -> None:
         self.chemi[character] = max(0, min(100, self.chemi.get(character, 0) + delta))
@@ -146,6 +149,7 @@ class SessionState:
             "quota_date": self.quota_date,
             "daily_tokens_used": self.daily_tokens_used,
             "daily_shares": self.daily_shares,
+            "task_turns": self.task_turns,
             "subscriptions": [s.model_dump() for s in self.subscriptions],
             "notifications": [n.model_dump() for n in self.notifications[-50:]],
             "pending_subscription": self.pending_subscription.model_dump() if self.pending_subscription else None,
@@ -175,6 +179,7 @@ class SessionState:
             quota_date=str(d.get("quota_date", "")),
             daily_tokens_used=int(d.get("daily_tokens_used", 0)),
             daily_shares=int(d.get("daily_shares", 0)),
+            task_turns=int(d.get("task_turns", 0)),
             subscriptions=[Subscription.model_validate(s) for s in d.get("subscriptions", [])],
             notifications=[Notification.model_validate(n) for n in d.get("notifications", [])],
             pending_subscription=(SubscriptionOffer.model_validate(d["pending_subscription"])

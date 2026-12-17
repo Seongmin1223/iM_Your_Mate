@@ -284,11 +284,11 @@ class Orchestrator:
             if switch.reason == "mate_change":
                 old_mate = self.registry[state.daily_mate]
                 state.daily_mate = switch.to
-                state.mode, state.return_stack = "daily", []
+                state.mode, state.return_stack, state.task_turns = "daily", [], 0
                 situation = "chat" if message else "mate_greeting"
                 handoff_from = old_mate if situation == "mate_greeting" else None
             elif switch.reason == "daily":
-                state.mode, state.return_stack = "daily", []
+                state.mode, state.return_stack, state.task_turns = "daily", [], 0
                 # '돌아갈래'만 했으면 환영 인사, 다른 얘기를 꺼냈으면 그 얘기에 답한다
                 situation = "chat" if message and not wants_daily(message) else "welcome_back"
             else:
@@ -296,6 +296,8 @@ class Orchestrator:
                     state.return_stack.pop()
                 elif state.mode == "specialist" and prev_id != switch.to:
                     state.return_stack.append(prev_id)
+                if state.mode != "specialist" or prev_id != switch.to:
+                    state.task_turns = 0
                 state.mode = "specialist"
                 if switch.reason == "direct" and not message:
                     situation = "entry"
@@ -415,8 +417,11 @@ class Orchestrator:
             has_tool=turn.tool_call is not None,
             handoff_cta=turn.handoff_cta,
             has_knowledge=bool(knowledge_refs),
+            task_step=state.task_turns if state.mode == "specialist" else 0,
         )
         state.record_turn(today, tokens=token_cost)
+        if state.mode == "specialist" and situation == "chat":
+            state.task_turns += 1
         after_left = quota_left(state, self.settings, today=today)
         task_grace = bool(
             after_left == 0 and (before_left == 0 or state.mode == "specialist")
