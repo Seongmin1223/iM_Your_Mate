@@ -469,3 +469,52 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 }
 .demo-chemi-btn:hover { border-color: var(--mint); color: var(--mint-deep); }
 .demo-chemi-btn.reset { color: var(--muted); background: #f6f7f8; border-color: #e3e6e8; }
+
+/* 웰컴 히어로 핵심 기능 1탭 유도 그리드 */
+.welcome-hero { overflow-y: auto; justify-content: flex-start; padding-top: 18px; }
+.wh-img { width: 176px; height: 176px; }
+.wh-guides {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 7px;
+  width: 100%; max-width: 316px; margin-top: 4px;
+}
+.wh-guide {
+  text-align: left; padding: 9px 10px; border-radius: 13px;
+  background: #fff; border: 1.5px solid #d5eee8; cursor: pointer;
+  display: flex; flex-direction: column; gap: 2px;
+  box-shadow: 0 2px 6px rgba(0, 148, 122, .06);
+  transition: border-color .15s, transform .12s;
+}
+.wh-guide:hover { border-color: var(--mint); transform: translateY(-1px); }
+.wh-guide b { font-size: 12px; color: var(--ink); line-height: 1.25; }
+.wh-guide span { font-size: 10.5px; color: var(--muted); line-height: 1.25; }
+
+/* 전문 영역 모아보기: Pre-fill 1탭 바로 체험 그리드 */
+.pf-quick-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 6px; }
+.pf-quick-btn {
+  text-align: left; padding: 9px 10px; border-radius: 12px;
+  background: #f5fcfb; border: 1.5px solid #ccece5; cursor: pointer;
+  display: flex; flex-direction: column; gap: 2px;
+}
+.pf-quick-btn:hover { border-color: var(--mint); background: #eaf9f5; }
+.pf-quick-btn b { font-size: 12px; color: var(--mint-deep); }
+.pf-quick-btn span { font-size: 10.5px; color: var(--muted); }
+
+/* Pre-fill 시트 진행 상태 바 & 빈칸 1탭 선택 칩 */
+.pf-sheet { display: flex; flex-direction: column; max-height: 90% !important; }
+.pf-sheet .prefill-fields { flex: 1; min-height: 120px; }
+.pf-status-bar {
+  font-size: 11.5px; font-weight: 700; padding: 7px 10px; border-radius: 10px;
+  margin-bottom: 10px; line-height: 1.35;
+}
+.pf-status-bar.need { background: #eef4ff; color: #2b4db8; border: 1px solid #d3e1ff; }
+.pf-status-bar.check { background: #fff8e6; color: #945d00; border: 1px solid #f5dfaa; }
+.pf-status-bar.ready { background: #e8faf4; color: var(--mint-deep); border: 1px solid #b6eadc; }
+.pf-quick-picks { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
+.pf-qchip {
+  padding: 5px 9px; border-radius: 99px; font-size: 11.5px; font-weight: 700;
+  background: #fff; color: var(--ink); border: 1.5px solid #cfd8e3; cursor: pointer;
+  transition: all .12s;
+}
+.pf-qchip:hover { border-color: var(--mint); color: var(--mint-deep); background: #f2fbf8; }
+.pf-qchip.on { background: var(--mint-soft); border-color: var(--mint); color: var(--mint-deep); }
+.prefill-actions .btn.primary:disabled { background: #cbd5e1; color: #475569; cursor: not-allowed; }

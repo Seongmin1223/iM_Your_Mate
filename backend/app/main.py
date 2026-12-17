@@ -264,6 +264,14 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
 
     # ---------- L6 목 데이터 + 기억 노트 기반 Pre-fill 조회 ----------
 
+    @app.get("/api/prefill/preview/{tool_name}", response_model=PrefillPayload)
+    async def preview_prefill(tool_name: ToolName) -> PrefillPayload:
+        """세션 생성 전에도 사전 입력(Pre-fill) 시트 UI를 바로 체험할 수 있는 목업 미리보기."""
+        payload = build_prefill(tool_name, memory_notes=())
+        if payload is None:
+            raise HTTPException(status_code=404, detail="지원하지 않는 사전 입력 도구")
+        return payload
+
     @app.get("/api/sessions/{session_id}/prefill/{tool_name}", response_model=PrefillPayload)
     async def get_prefill(session_id: str, tool_name: ToolName) -> PrefillPayload:
         state = must_get(session_id)

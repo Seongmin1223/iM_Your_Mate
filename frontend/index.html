@@ -239,6 +239,20 @@
             <h2 id="wh-title" class="wh-title">안녕!</h2>
             <p id="wh-sub" class="wh-sub"></p>
             <div id="wh-meta" class="wh-meta"></div>
+            <div class="wh-guides" id="wh-guides">
+              <button type="button" class="wh-guide" data-guide-msg="대구 살고 연봉 3,500에 월세 50만 원이야">
+                <b>🧠 기억 노트 채우기</b><span>내 조건 1줄 기억 → Pre-fill 연동</span>
+              </button>
+              <button type="button" class="wh-guide" data-guide-char="ttokdi" data-guide-msg="보증금 2억 전세대출 알아보고 있어">
+                <b>🏦 전세대출 Pre-fill</b><span>AI 초안 + 빈칸 1탭 선택</span>
+              </button>
+              <button type="button" class="wh-guide" data-guide-char="woody" data-guide-msg="세븐적금 180만 원 모았는데 100만 원 2주 급해, 깰까?">
+                <b>💰 적금 해지 vs 예담대</b><span>손실 비교 + 예담대 초안</span>
+              </button>
+              <button type="button" class="wh-guide" data-guide-char="kkeokjeong" data-guide-msg="자취방 임대차 계약서 체크리스트 확인해줘">
+                <b>🛡️ 계약서 · 공공검증</b><span>체크리스트 + 4대 공공기관</span>
+              </button>
+            </div>
             <div class="wh-actions">
               <button type="button" id="wh-hello-btn" class="btn primary wh-btn">👋 안녕! 인사하고 시작하기</button>
               <button type="button" id="wh-mascot-btn" class="btn ghost wh-btn-sub">🐾 마스코트 모드로 보기</button>
@@ -264,6 +278,19 @@
               <p class="mem-sub">대화 원문은 빼고 핵심 특징만 요약해요. 민감정보는 자동 차단돼요.</p>
               <ul id="memory-list" class="memory-list"><li class="empty">아직 기억해 둔 특징이 없어요</li></ul>
               <button class="mem-clear-row hidden" id="memory-clear">기억 노트 전체 비우기</button>
+            </div>
+            <div class="panel flat">
+              <div class="panel-head">
+                <h2>⚡ 사전 입력(Pre-fill) 바로 체험</h2>
+                <span class="cap-badge">2단계 확인</span>
+              </div>
+              <p class="mem-sub">기억 노트와 보유 계좌(목업)를 실행 직전 화면에서만 합쳐 보여줘요. 탭해서 바로 열어보세요.</p>
+              <div class="pf-quick-grid">
+                <button type="button" class="pf-quick-btn" data-prefill-tool="jeonse_loan_apply"><b>🏠 무방문전세대출</b><span>상품 경로 직접 선택</span></button>
+                <button type="button" class="pf-quick-btn" data-prefill-tool="deposit_collateral_loan"><b>💰 예적금담보대출</b><span>상환방식 직접 선택</span></button>
+                <button type="button" class="pf-quick-btn" data-prefill-tool="oneshot_limit_check"><b>🔍 원샷 한도조회</b><span>기억노트·신용 자동채움</span></button>
+                <button type="button" class="pf-quick-btn" data-prefill-tool="quick_transfer"><b>💸 원탭 축의금 이체</b><span>금액·문구 미리 채움</span></button>
+              </div>
             </div>
             <div class="panel flat">
               <div class="panel-head"><h2>진행 중 과업 보드</h2></div>
@@ -342,6 +369,7 @@
         </div>
         <div class="sheet-title" id="prefill-title">사전 입력 확인</div>
         <p class="sheet-sub" id="prefill-sub"></p>
+        <div id="pf-status-bar" class="pf-status-bar"></div>
         <div id="prefill-fields" class="prefill-fields"></div>
         <div id="prefill-scope" class="pf-scope">
           <div class="pf-scope-row"><span class="pf-scope-badge ai">AI 초안</span><span id="pf-scope-ai"></span></div>

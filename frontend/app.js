@@ -172,6 +172,17 @@ function bindAppShell() {
     send({ message: "안녕!" }, "안녕!");
   };
   $("#wh-mascot-btn").onclick = toggleMascotMode;
+  document.querySelectorAll(".wh-guide").forEach((b) => {
+    b.onclick = () => {
+      hideWelcomeHero();
+      const payload = { message: b.dataset.guideMsg };
+      if (b.dataset.guideChar) payload.target_character = b.dataset.guideChar;
+      send(payload, b.dataset.guideMsg);
+    };
+  });
+  document.querySelectorAll("[data-prefill-tool]").forEach((b) => {
+    b.onclick = () => openPrefillDirect(b.dataset.prefillTool);
+  });
   document.querySelectorAll("[data-chemi-all-delta]").forEach((b) => {
     b.onclick = () => boostChemiDemo({ character: "all", delta: Number(b.dataset.chemiAllDelta) });
   });
@@ -348,7 +359,13 @@ function showMain() {
 }
 
 function defaultChips() {
-  return ["오늘 야근 힘들어", "친구 축의금 얼마가 적당해?", "DSR이 뭐야?"].map((t) => ({ label: t, payload: { message: t } }));
+  return [
+    { label: "🧠 내 조건 기억해줘 (대구·연봉3,500·월세50)", payload: { message: "대구 살고 연봉 3,500에 월세 50만 원이야" } },
+    { label: "💸 축의금 5만원 보내줘 (Pre-fill)", payload: { message: "축의금 5만원 보내줘" } },
+    { label: "🏦 전세대출 Pre-fill 보기", payload: { target_character: "ttokdi", message: "보증금 2억 전세대출 알아보고 있어" } },
+    { label: "🛡️ 계약서 체크리스트 · 공공검증", payload: { target_character: "kkeokjeong", message: "자취방 임대차 계약서 체크리스트 확인해줘" } },
+    { label: "✈️ 오사카 여행 환전 (알림 구독)", payload: { message: "다음 달 오사카 여행 가는데 엔화 환전 알려줘" } },
+  ];
 }
 
 // '새 대화': AI 맥락만 끊기(clear=false) 또는 화면까지 지우기(clear=true)
@@ -709,6 +726,22 @@ function ctaCard(name) {
 
 const PF_ICON = { mock_bank: "🏦", memory_note: "🧠", chat_context: "💬", trigger_slot: "🔔" };
 
+async function openPrefillDirect(toolName) {
+  const url = S.session
+    ? `/api/sessions/${S.session}/prefill/${toolName}`
+    : `/api/prefill/preview/${toolName}`;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) { toast("사전 입력 초안을 불러오지 못했어요"); return; }
+    const payload = await res.json();
+    openPrefillSheet(payload, () => {
+      toast(`✅ ${payload.title} 확인 완료 (데모)`);
+    });
+  } catch {
+    toast("사전 입력 초안을 불러오지 못했어요");
+  }
+}
+
 function openPrefillSheet(payload, onConfirm) {
   $("#prefill-title").textContent = payload.title;
   $("#prefill-sub").textContent = payload.disclaimer || "";
@@ -717,16 +750,41 @@ function openPrefillSheet(payload, onConfirm) {
   $("#prefill-consent-text").textContent = payload.consent_text || "위 입력 내용을 직접 확인했고, 공식 확인 단계로 진행할게요.";
   const consent = $("#prefill-consent");
   const confirmBtn = $("#prefill-confirm");
+  const statusBar = $("#pf-status-bar");
+  const finalLabel = payload.confirm_label || "본인 확인 후 실행 (데모)";
   consent.checked = false;
-  confirmBtn.textContent = payload.confirm_label || "본인 확인 후 실행 (데모)";
+  confirmBtn.textContent = finalLabel;
   confirmBtn.disabled = true;
 
   const box = $("#prefill-fields");
   box.innerHTML = "";
   const closeAllPops = () => box.querySelectorAll(".pf-autofill").forEach((p) => p.classList.add("hidden"));
   const syncConfirmState = () => {
-    const missingReq = [...box.querySelectorAll("input[data-required='true']")].some((i) => !i.value.trim());
-    confirmBtn.disabled = !consent.checked || missingReq;
+    const reqInputs = [...box.querySelectorAll("input[data-required='true']")];
+    const missing = reqInputs.filter((i) => !i.value.trim());
+    const filled = payload.fields.length - [...box.querySelectorAll("input")].filter((i) => !i.value.trim()).length;
+    if (statusBar) {
+      if (missing.length > 0) {
+        statusBar.className = "pf-status-bar need";
+        statusBar.textContent = `✨ AI가 ${filled}/${payload.fields.length}칸 미리 채웠어요 · 필수 ${missing.length}칸을 아래에서 선택·입력해 주세요`;
+      } else if (!consent.checked) {
+        statusBar.className = "pf-status-bar check";
+        statusBar.textContent = `✅ 모든 항목 입력 완료 (${filled}/${payload.fields.length}) · 아래 확인 체크박스만 누르면 실행돼요`;
+      } else {
+        statusBar.className = "pf-status-bar ready";
+        statusBar.textContent = "🚀 본인 확인 준비 완료! 아래 버튼을 눌러 진행하세요";
+      }
+    }
+    if (missing.length > 0) {
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = `필수 항목 ${missing.length}개 선택 필요`;
+    } else if (!consent.checked) {
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = "아래 확인 체크 후 실행";
+    } else {
+      confirmBtn.disabled = false;
+      confirmBtn.textContent = finalLabel;
+    }
   };
   consent.onchange = syncConfirmState;
 
@@ -737,7 +795,7 @@ function openPrefillSheet(payload, onConfirm) {
     const lbl = el("span", "pf-label");
     lbl.textContent = f.label;
     if (f.required !== false) lbl.appendChild(el("em", "pf-req", " *"));
-    const badge = el("span", `pf-src ${origValue ? f.source : "pick"}`, origValue ? f.source_label : "선택 필요");
+    const badge = el("span", `pf-src ${origValue ? f.source : "pick"}`, origValue ? f.source_label : "직접 선택");
     head.append(lbl, badge);
 
     const wrap = el("div", `pf-input-wrap${origValue ? " is-prefilled" : " is-empty"}`);
@@ -757,8 +815,24 @@ function openPrefillSheet(payload, onConfirm) {
     const hasSug = Array.isArray(f.suggestions) && f.suggestions.length > 0;
     let sugBtn = null;
     let pop = null;
+    let quickPicks = null;
+    const pickSuggestion = (s) => {
+      input.value = s.value;
+      wrap.classList.remove("is-empty", "is-edited");
+      wrap.classList.add("is-prefilled");
+      badge.className = `pf-src ${s.source || "mock_bank"}`;
+      badge.textContent = s.source_label || "자동완성";
+      clearBtn.classList.remove("hidden");
+      if (sugBtn) sugBtn.textContent = "변경 ▾";
+      if (pop) pop.classList.add("hidden");
+      if (quickPicks) {
+        quickPicks.querySelectorAll(".pf-qchip").forEach((c) => c.classList.toggle("on", c.dataset.val === s.value));
+      }
+      syncConfirmState();
+    };
+
     if (hasSug) {
-      sugBtn = el("button", "pf-mini-btn sug", origValue ? "변경 ▾" : "자동완성 ▾");
+      sugBtn = el("button", "pf-mini-btn sug", origValue ? "변경 ▾" : "후보 보기 ▾");
       sugBtn.type = "button";
       actions.appendChild(sugBtn);
 
@@ -776,31 +850,37 @@ function openPrefillSheet(payload, onConfirm) {
         const tag = el("span", `pf-src ${s.source || "mock_bank"}`, s.source_label || "제안");
         opt.append(ico, body, tag);
         opt.onmousedown = (ev) => ev.preventDefault();
-        opt.onclick = () => {
-          input.value = s.value;
-          wrap.classList.remove("is-empty", "is-edited");
-          wrap.classList.add("is-prefilled");
-          badge.className = `pf-src ${s.source || "mock_bank"}`;
-          badge.textContent = s.source_label || "자동완성";
-          clearBtn.classList.remove("hidden");
-          if (sugBtn) sugBtn.textContent = "변경 ▾";
-          pop.classList.add("hidden");
-          syncConfirmState();
-        };
+        opt.onclick = () => pickSuggestion(s);
         pop.appendChild(opt);
       });
+
+      // 빈칸(선택 필요) 항목은 인풋 바로 아래에 1탭 선택 칩을 노출해 헤매지 않게 유도
+      if (!origValue) {
+        quickPicks = el("div", "pf-quick-picks");
+        f.suggestions.forEach((s) => {
+          const chip = el("button", "pf-qchip", `${PF_ICON[s.source] || "✦"} ${s.value}`);
+          chip.type = "button";
+          chip.dataset.val = s.value;
+          if (s.hint) chip.title = s.hint;
+          chip.onclick = () => pickSuggestion(s);
+          quickPicks.appendChild(chip);
+        });
+      }
     }
 
     const updateState = () => {
       const val = input.value.trim();
       clearBtn.classList.toggle("hidden", !val);
-      if (sugBtn) sugBtn.textContent = val ? "변경 ▾" : "자동완성 ▾";
+      if (sugBtn) sugBtn.textContent = val ? "변경 ▾" : "후보 보기 ▾";
+      if (quickPicks) {
+        quickPicks.querySelectorAll(".pf-qchip").forEach((c) => c.classList.toggle("on", c.dataset.val === val));
+      }
       if (!val) {
         wrap.classList.remove("is-prefilled", "is-edited");
         wrap.classList.add("is-empty");
         badge.className = "pf-src pick";
-        badge.textContent = "선택 필요";
-        if (pop) { closeAllPops(); pop.classList.remove("hidden"); }
+        badge.textContent = "직접 선택";
+        if (pop && !quickPicks) { closeAllPops(); pop.classList.remove("hidden"); }
       } else if (val !== origValue) {
         wrap.classList.remove("is-prefilled", "is-empty");
         wrap.classList.add("is-edited");
@@ -817,7 +897,7 @@ function openPrefillSheet(payload, onConfirm) {
 
     input.onfocus = () => {
       closeAllPops();
-      if (pop && !input.value.trim()) pop.classList.remove("hidden");
+      if (pop && !input.value.trim() && !quickPicks) pop.classList.remove("hidden");
     };
     input.oninput = updateState;
     clearBtn.onclick = () => {
@@ -836,6 +916,7 @@ function openPrefillSheet(payload, onConfirm) {
 
     wrap.append(input, actions);
     row.append(head, wrap);
+    if (quickPicks) row.appendChild(quickPicks);
     if (pop) row.appendChild(pop);
     box.appendChild(row);
   });

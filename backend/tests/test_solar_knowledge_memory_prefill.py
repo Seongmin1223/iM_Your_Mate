@@ -573,6 +573,9 @@ def test_prefill_combines_memory_notes_and_mock_bank(client):
 
     # 원샷 한도조회 Pre-fill: 기억 노트(소득·보증금·지역) + 목 계좌(신용점수·마통 한도) 결합
     pf = client.get(f"/api/sessions/{sid}/prefill/oneshot_limit_check").json()
+    # 세션 없이 바로 미리보기 엔드포인트도 정상 응답
+    pv = client.get("/api/prefill/preview/jeonse_loan_apply")
+    assert pv.status_code == 200 and "전세" in pv.json()["title"] and len(pv.json()["fields"]) >= 3
     by_key = {f["key"]: f for f in pf["fields"]}
     assert by_key["income"]["source"] == "memory_note" and "3,500" in by_key["income"]["value"]
     assert by_key["deposit"]["source"] == "memory_note" and "1억" in by_key["deposit"]["value"]
