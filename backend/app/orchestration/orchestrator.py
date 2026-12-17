@@ -21,7 +21,7 @@ from ..characters.registry import (
 from ..config import Settings
 from ..gateway.pii import mask_pii
 from ..gateway.quota import estimate_turn_tokens, quota_left, today_kst
-from ..gateway.router import has_damage, has_fraud_signal, is_closing, route, wants_daily
+from ..gateway.router import detect_character_summon, has_damage, has_fraud_signal, is_closing, route, wants_daily
 from ..guardrail.filters import apply_guardrails
 from ..knowledge.retriever import format_knowledge_blocks, retrieve_knowledge
 from ..llm.base import Situation, TurnContext, TurnGenerator
@@ -123,6 +123,16 @@ class Orchestrator:
             return None
         owner = self.registry.owner_of(Domain.SECURITY)
         return _Switch(owner, "risk") if owner and owner != state.active_character else None
+
+    def _summon_switch(self, state: SessionState, summoned: str | None) -> _Switch | None:
+        """사용자가 '우디 불러줘'처럼 특정 메이트를 직접 호명하면 즉시 바톤터치한다."""
+        if not summoned or summoned == state.active_character or summoned not in self.registry:
+            return None
+        if summoned == state.daily_mate and state.mode == "specialist":
+            return _Switch(summoned, "daily", with_bridge=True)
+        if state.return_stack and summoned == state.return_stack[-1]:
+            return _Switch(summoned, "return", with_bridge=True)
+        return _Switch(summoned, "direct", with_bridge=True)
 
     def _offer_for(self, state: SessionState, decision: RouteDecision) -> HandoffOffer | None:
         if decision.domain not in SPECIALIST_DOMAINS:
@@ -263,8 +273,11 @@ class Orchestrator:
             decision.risk_tags.append("fraud_damage")
 
         # 3) 전환 판단
-        switch = (self._switch_for_request(state, req, pending) or self._risk_switch(state, decision)
-                  or self._end_specialist(state, decision, masked.text))
+        summoned = detect_character_summon(masked.text)
+        switch = (self._switch_for_request(state, req, pending)
+                  or self._risk_switch(state, decision)
+                  or self._summon_switch(state, summoned)
+                  or (None if summoned == state.active_character else self._end_specialist(state, decision, masked.text)))
         prev_id = state.active_character
         handoff: HandoffEvent | None = None
         handoff_from: Character | None = None

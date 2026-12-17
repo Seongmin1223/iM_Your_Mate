@@ -65,7 +65,15 @@ def _situation_block(ctx: TurnContext) -> str | None:
 
 def build_system_prompt(ctx: TurnContext) -> str:
     c = ctx.character
-    parts = [f"[캐릭터] {c.name} ({c.title}, {c.tone})", c.persona]
+    parts = [
+        f"[캐릭터] {c.name} ({c.title}, {c.tone})",
+        c.persona,
+        "[함께 일하는 iM your mate 4인방 — 모두 iM뱅크 앱 안의 동료 메이트이며 절대 '없는 캐릭터'라고 부정하지 마라]\n"
+        "- 똑디 선배 (전문 A: 대출·신용·주거자금)\n"
+        "- 단디 선배 (전문 B: 소비·청년혜택·여행·환전)\n"
+        "- 우디 (전문 C: 자산·저축·예적금·보험·투자)\n"
+        "- iM꺽정 (전문 D: 계약 체크리스트·공공 검증·사기 방어·보안)",
+    ]
     stage_label, stage_guide = c.chemi_guide(ctx.chemi_score)
     if stage_guide:
         parts.append(

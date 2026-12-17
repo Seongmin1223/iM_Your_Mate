@@ -3,8 +3,8 @@
 // 대화는 /api/chat/stream (SSE) 으로 받아 typing → bridge → typing → turn 순서로 그린다.
 
 const $ = (sel) => document.querySelector(sel);
-const AVATAR = (id) => `/assets/avatars/${id}.jpg?v=2`;
-const STICKER = (id) => `/assets/stickers/${id}.jpg?v=2`;
+const AVATAR = (id) => `/assets/avatars/${id}.jpg?v=3`;
+const STICKER = (id) => `/assets/stickers/${id}.jpg?v=3`;
 const CTA = {
   oneshot: { tag: "공식 이관", text: "실제 한도·금리는 은행 공식 심사 엔진에서 확인해요.", btn: "원샷 한도조회 열기" },
   legal_aid: {

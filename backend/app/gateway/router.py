@@ -80,6 +80,20 @@ _RETURN_DAILY_RE = re.compile(r"((일상|수다|원래|처음).{0,6}(돌아|가�
 # 마무리 인사 (전문 메이트가 한 번 받아주고 '일상으로' 칩을 띄운다)
 _CLOSING_RE = re.compile(r"^(고마워|고맙|감사|땡큐|ㄱㅅ|알겠어|알았어|오케이|ㅇㅋ|됐어|그래|좋아)")
 
+# 명시적 캐릭터 직접 소환 ("우디 불러줘", "똑디 바꿔줘", "iM꺽정 나와", "단디야")
+_CHAR_ALIASES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("ttokdi", re.compile(r"똑디\s*선배|똑띠\s*선배|똑디|똑띠")),
+    ("dandi", re.compile(r"단디\s*선배|단디")),
+    ("woody", re.compile(r"우디\s*비서|우디")),
+    ("kkeokjeong", re.compile(r"im\s*꺽정|아이엠\s*꺽정|꺽정")),
+)
+_SUMMON_INTENT_RE = re.compile(
+    r"(불러|데려와|바꿔|바꾸|연결|넘겨|호출|소환|나와|나오라|한테\s*갈|한테\s*가|"
+    r"(?:이)?랑\s*(?:얘기|대화|말|상담)|보고\s*싶|찾아)"
+)
+_SUMMON_EXCLUDE_RE = re.compile(r"(누구|뭐\s*해|무슨\s*역할|소개|말고|싫어|필요\s*없)")
+_LEADING_NAME_RE = re.compile(r"^(똑디|똑띠|단디|우디|im\s*꺽정|아이엠\s*꺽정|꺽정)\s*(선배|비서)?\s*(야|아)?\s*")
+
 
 def wants_daily(text: str) -> bool:
     return bool(_RETURN_DAILY_RE.search(text))
@@ -87,6 +101,24 @@ def wants_daily(text: str) -> bool:
 
 def is_closing(text: str) -> bool:
     return bool(_CLOSING_RE.search(text.strip()))
+
+
+def detect_character_summon(text: str) -> str | None:
+    """사용자가 특정 메이트 이름을 직접 부르며 전환을 요청했으면 해당 character_id 를 반환."""
+    s = text.strip()
+    if not s or _SUMMON_EXCLUDE_RE.search(s):
+        return None
+    low = s.lower()
+    matched = [cid for cid, pat in _CHAR_ALIASES if pat.search(low)]
+    if len(matched) != 1:
+        return None
+    if _SUMMON_INTENT_RE.search(s):
+        return matched[0]
+    if len(s) <= 12:
+        rest = _LEADING_NAME_RE.sub("", low).strip(" ?!.~")
+        if not rest or not is_closing(rest):
+            return matched[0]
+    return None
 
 
 MIN_SCORE = 2.0  # 최고 점수가 이보다 낮으면 잡담으로 본다

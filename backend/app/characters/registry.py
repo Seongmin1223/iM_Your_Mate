@@ -191,6 +191,9 @@ class CharacterRegistry:
                     raise ValueError(f"분야 {d.value} 담당이 중복됨: {self._owner[d]}, {c.id}")
                 self._owner[d] = c.id
 
+    def __contains__(self, cid: str) -> bool:
+        return cid in self._chars
+
     def __getitem__(self, cid: str) -> Character:
         return self._chars[cid]
 

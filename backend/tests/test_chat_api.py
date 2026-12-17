@@ -371,3 +371,38 @@ def test_thanks_in_specialist_stays_with_chip(client):
 def test_term_question_in_specialist_stays(client):
     chat = _into_d(client)
     assert chat("대항력이 뭐야?")["active_character"] == "kkeokjeong"
+
+
+def test_direct_character_summon_switches_to_named_mate(client):
+    # 화면에서 나온 버그: 똑디 선배(A) 대화 중 '우디 불러줘' 했을 때 단디(일상)가 아니라 우디(C)로 바로 바톤터치
+    chat = Chat(client, "dandi")
+    chat(target_character="ttokdi")
+    body = chat("우디 불러줘")
+    assert body["mode"] == "specialist" and body["active_character"] == "woody"
+    assert body["handoff"] is not None
+    assert (body["handoff"]["from_character"], body["handoff"]["to_character"]) == ("ttokdi", "woody")
+    assert body["return_to"] == "ttokdi"
+
+    # 이미 우디랑 얘기 중 '우디야'라고 불러도 일상 메이트로 튕기지 않고 유지
+    stay = chat("우디야")
+    assert stay["active_character"] == "woody"
+
+    # 일상 메이트('단디 불러줘')를 직접 부르면 일상 대화창으로 복귀
+    back = chat("단디 불러줘")
+    assert back["mode"] == "daily" and back["active_character"] == "dandi"
+
+
+def test_system_prompt_includes_all_four_teammates():
+    from app.characters.registry import load_registry
+    from app.llm.base import TurnContext
+    from app.orchestration.prompts import build_system_prompt
+    from app.schemas import RouteDecision
+
+    reg = load_registry()
+    prompt = build_system_prompt(TurnContext(
+        character=reg["dandi"], user_text="우디 누구야?", history=[],
+        route=RouteDecision(domain=Domain.SMALLTALK, confidence=0.9),
+        names={c.id: c.name for c in reg.all()}, mode="daily",
+    ))
+    for mate in ("똑디 선배", "단디 선배", "우디", "iM꺽정"):
+        assert mate in prompt

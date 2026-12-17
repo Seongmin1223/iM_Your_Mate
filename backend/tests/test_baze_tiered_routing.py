@@ -25,7 +25,7 @@ async def test_baze_default_tier1_uses_same_six_model_chain_and_splits_tier_budg
         seen.append((body["model"], body.get("reasoning_effort"), body["max_tokens"]))
         turn_payload = {
             "action_narration": "미소 지으며",
-            "sticker_id": "dandi_proud" if "단디" in body["messages"][0]["content"] else "ttokdi_scan",
+            "sticker_id": "dandi_proud" if body["messages"][0]["content"].startswith("[캐릭터] 단디") else "ttokdi_scan",
             "reply_bubbles": ["응답 완료!"],
             "suggested_replies": ["더 알려줘"],
             "tool_call": {"name": "none", "summary": ""},
@@ -76,7 +76,7 @@ async def test_baze_tiered_routing_splits_light_smalltalk_and_heavy_specialist()
         seen.append((body["model"], "reasoning_effort" in body, body["max_tokens"]))
         turn_payload = {
             "action_narration": "미소 지으며",
-            "sticker_id": "dandi_proud" if "단디" in body["messages"][0]["content"] else "ttokdi_scan",
+            "sticker_id": "dandi_proud" if body["messages"][0]["content"].startswith("[캐릭터] 단디") else "ttokdi_scan",
             "reply_bubbles": ["응답 완료!"],
             "suggested_replies": ["더 알려줘"],
             "tool_call": {"name": "none", "summary": ""},
