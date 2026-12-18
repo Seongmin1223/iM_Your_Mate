@@ -110,6 +110,7 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
                            daily_mate=state.daily_mate,  # type: ignore[arg-type]
                            active_character=state.active_character,  # type: ignore[arg-type]
                            return_stack=list(state.return_stack), checklist=state.checklist,
+                           completed_checklist=list(state.completed_checklist),
                            memory_notes=list(state.memory_notes),
                            memory_limit=effective_memory_limit(settings.memory_max_notes, state.chemi),
                            chemi=state.chemi,
@@ -228,6 +229,23 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
         return view(state)
 
     # ---------- L5 보이는 기억 노트 (상한 저장 · 개별 삭제 · 물리적 단절) ----------
+
+    @app.post("/api/sessions/{session_id}/checklist/toggle")
+    async def toggle_checklist_item(session_id: str, body: dict[str, Any] = Body(default_factory=dict)) -> dict:
+        """진행 중 과업 보드 항목 완료/미완료 토글 (n/N 진행률 추적)."""
+        state = must_get(session_id)
+        item = str(body.get("item", "")).strip()
+        if not item or item not in state.checklist:
+            raise HTTPException(status_code=404, detail="과업 항목을 찾을 수 없음")
+        if item in state.completed_checklist:
+            state.completed_checklist.remove(item)
+        else:
+            state.completed_checklist.append(item)
+        store.save(state)
+        return {
+            "checklist": list(state.checklist),
+            "completed_checklist": list(state.completed_checklist),
+        }
 
     @app.get("/api/sessions/{session_id}/memory", response_model=list[MemoryNote])
     async def list_memory(session_id: str) -> list[MemoryNote]:

@@ -49,6 +49,7 @@ class SessionState:
     mode: Literal["daily", "specialist"] = "daily"
     history: deque[Message] = field(default_factory=lambda: deque(maxlen=TRANSCRIPT_LIMIT))
     checklist: list[str] = field(default_factory=list)
+    completed_checklist: list[str] = field(default_factory=list)
     # L5 보이는 기억 노트: 대화 원문(history)과 물리적으로 분리된 추상화 특징 (상한 12개)
     memory_notes: list[MemoryNote] = field(default_factory=list)
     chemi: dict[str, int] = field(default_factory=lambda: {c: 0 for c in CHARACTER_IDS})
@@ -146,6 +147,7 @@ class SessionState:
             "mode": self.mode,
             "history": [{"role": m.role, "text": m.text, "character": m.character} for m in self.history],
             "checklist": self.checklist,
+            "completed_checklist": self.completed_checklist,
             "memory_notes": [n.model_dump() for n in self.memory_notes],
             "chemi": self.chemi,
             "pending_offer": None if p is None else {
@@ -184,6 +186,7 @@ class SessionState:
             mode=d.get("mode", "daily"),
             history=deque((Message(**m) for m in d.get("history", [])), maxlen=TRANSCRIPT_LIMIT),
             checklist=list(d.get("checklist", [])),
+            completed_checklist=list(d.get("completed_checklist", [])),
             memory_notes=[MemoryNote.model_validate(n) for n in d.get("memory_notes", [])],
             chemi={**{c: 0 for c in CHARACTER_IDS}, **d.get("chemi", {})},
             pending_offer=None if not p else PendingOffer(

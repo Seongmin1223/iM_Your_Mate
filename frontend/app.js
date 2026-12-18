@@ -3,7 +3,7 @@
 // 대화는 /api/chat/stream (SSE) 으로 받아 typing → bridge → typing → turn 순서로 그린다.
 
 const $ = (sel) => document.querySelector(sel);
-const ASSET_VER = "v=5";
+const ASSET_VER = "v=6";
 const COSTUME_MAP = {
   costume_dandi_santa:     { char: "dandi",      kit: "dandi_santa",     moods: ["happy", "comfort", "alert", "panic", "proud"] },
   costume_ttokdi_hanbok:   { char: "ttokdi",     kit: "ttokdi_hanbok",   moods: ["happy", "think", "strict", "cheer", "comfort"] },
@@ -608,7 +608,18 @@ function mateMessage(charId, narration, bubbles, stickerId) {
   col.appendChild(el("div", "who", c.name));
   if (narration) col.appendChild(el("div", "narr", `(${narration})`));
   bubbles.forEach((b) => col.appendChild(el("div", "bubble", b)));
-  if (stickerId) col.appendChild(img(STICKER(stickerId), "sticker"));
+  if (stickerId) {
+    const urgent = /_(panic|shock|awake|sweat|strict)$/.test(stickerId);
+    const animCls = urgent ? "tremble" : "wiggle";
+    const st = img(STICKER(stickerId), `sticker ${animCls}`);
+    st.title = "탭하면 다시 흔들려요";
+    st.onclick = () => {
+      st.classList.remove("wiggle", "tremble");
+      void st.offsetWidth;
+      st.classList.add(animCls);
+    };
+    col.appendChild(st);
+  }
   row.appendChild(col);
   push(row);
   return col;
@@ -727,11 +738,11 @@ function ctaCard(name) {
 const PF_ICON = { mock_bank: "🏦", memory_note: "🧠", chat_context: "💬", trigger_slot: "🔔" };
 
 async function openPrefillDirect(toolName) {
-  const url = S.session
-    ? `/api/sessions/${S.session}/prefill/${toolName}`
-    : `/api/prefill/preview/${toolName}`;
   try {
-    const res = await fetch(url);
+    let res = S.session ? await fetch(`/api/sessions/${S.session}/prefill/${toolName}`) : null;
+    if (!res || !res.ok) {
+      res = await fetch(`/api/prefill/preview/${toolName}`);
+    }
     if (!res.ok) { toast("사전 입력 초안을 불러오지 못했어요"); return; }
     const payload = await res.json();
     openPrefillSheet(payload, () => {
@@ -1134,8 +1145,43 @@ async function inviteFriend() {
   await refreshShop();
 }
 
+const MATE_PREFILLS = {
+  ttokdi: {
+    title: "⚡ 똑디 선배 사전 입력(Pre-fill) 바로 체험",
+    items: [
+      { tool: "jeonse_loan_apply", label: "🏠 무방문전세대출", sub: "상품 경로 직접 선택" },
+      { tool: "oneshot_limit_check", label: "🔍 원샷 한도조회", sub: "기억노트·신용 자동채움" },
+    ],
+  },
+  dandi: {
+    title: "⚡ 단디 선배 사전 입력(Pre-fill) 바로 체험",
+    items: [
+      { tool: "quick_transfer", label: "💸 원탭 축의금 이체", sub: "금액·문구 미리 채움" },
+      { tool: "fx_exchange", label: "✈️ 비대면 외화 환전", sub: "환율·여행예산 채움" },
+      { tool: "moim_account", label: "👥 AI 모임통장", sub: "모임·회비 미리 채움" },
+    ],
+  },
+  woody: {
+    title: "⚡ 우디 사전 입력(Pre-fill) 바로 체험",
+    items: [
+      { tool: "deposit_collateral_loan", label: "💰 예적금담보대출", sub: "상환방식 직접 선택" },
+      { tool: "set_goal", label: "🎯 목표 적금 설정", sub: "목표·이체일 자동채움" },
+      { tool: "emergency_box_save", label: "🏦 비상금박스 저축", sub: "참았음 저축 1탭" },
+    ],
+  },
+  kkeokjeong: {
+    title: "🛡️ iM꺽정 체크리스트 · 공공검증 바로 체험",
+    items: [
+      { task: "자취방 임대차 계약서 체크리스트 확인해줘", label: "🏠 임대차 체크리스트", sub: "표준 점검 + 4대 공공검증" },
+      { task: "첫 출근 근로계약서 체크리스트 확인해줘", label: "📋 근로계약 체크리스트", sub: "고용부 1350 · 132 안내" },
+    ],
+  },
+};
+
 function renderLounge(selector) {
   const box = $(selector);
+  if (!box) return;
+  box.innerHTML = "";
   [...S.order].sort((a, b) => S.chars[a].area.localeCompare(S.chars[b].area)).forEach((id) => {
     const c = S.chars[id];
     const card = el("div", "area");
@@ -1149,6 +1195,21 @@ function renderLounge(selector) {
       tasks.appendChild(chip);
     });
     card.append(head, tasks);
+    const pfSpec = MATE_PREFILLS[id];
+    if (pfSpec?.items?.length) {
+      const pfBox = el("div", "area-pf");
+      pfBox.appendChild(el("div", "area-pf-label", pfSpec.title));
+      const grid = el("div", "pf-quick-grid");
+      pfSpec.items.forEach((it) => {
+        const btn = el("button", "pf-quick-btn");
+        btn.type = "button";
+        btn.append(el("b", "", it.label), el("span", "", it.sub));
+        btn.onclick = () => (it.tool ? openPrefillDirect(it.tool) : openArea(id, it.task));
+        grid.appendChild(btn);
+      });
+      pfBox.appendChild(grid);
+      card.appendChild(pfBox);
+    }
     box.appendChild(card);
   });
 }
@@ -1160,13 +1221,53 @@ function openArea(id, task) {
   });
 }
 
-async function refreshBoard() {
-  if (!S.session) return;
-  const v = await (await fetch(`/api/sessions/${S.session}`)).json();
+function renderBoard(checklist, completed) {
   const list = $("#board-list");
+  if (!list) return;
+  const items = Array.isArray(checklist) ? checklist : [];
+  const doneSet = new Set(Array.isArray(completed) ? completed : []);
+  const doneCount = items.filter((x) => doneSet.has(x)).length;
+  const total = items.length;
+  const pct = total ? Math.round((doneCount / total) * 100) : 0;
+  if ($("#board-progress")) $("#board-progress").textContent = `${doneCount} / ${total} 단계`;
+  if ($("#board-fill")) $("#board-fill").style.width = `${pct}%`;
+
   list.innerHTML = "";
-  if (!v.checklist.length) list.appendChild(el("li", "muted", "아직 챙길 항목이 없어요"));
-  v.checklist.forEach((item) => list.appendChild(el("li", "", item)));
+  if (!total) {
+    list.appendChild(el("li", "empty", "아직 챙길 항목이 없어요. 전문 상담을 하면 단계별 과업 캡슐이 쌓여요."));
+    return;
+  }
+  items.forEach((item, idx) => {
+    const isDone = doneSet.has(item);
+    const li = el("li", `board-capsule${isDone ? " done" : ""}`);
+    const step = el("span", "board-step", `${idx + 1}/${total}`);
+    const chk = el("span", "board-chk", isDone ? "✓" : "");
+    const txt = el("span", "board-txt", item);
+    li.append(chk, step, txt);
+    li.onclick = () => toggleChecklistItem(item);
+    list.appendChild(li);
+  });
+}
+
+async function toggleChecklistItem(item) {
+  if (!S.session) return;
+  try {
+    const res = await fetch(`/api/sessions/${S.session}/checklist/toggle`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ item }),
+    });
+    if (res.ok) {
+      const d = await res.json();
+      renderBoard(d.checklist, d.completed_checklist);
+    }
+  } catch { /* 무시 */ }
+}
+
+async function refreshBoard() {
+  if (!S.session) { renderBoard([], []); return; }
+  const res = await fetch(`/api/sessions/${S.session}`);
+  if (!res.ok) { renderBoard([], []); return; }
+  const v = await res.json();
+  renderBoard(v.checklist || [], v.completed_checklist || []);
   S.memory = v.memory_notes || [];
   S.memoryLimit = v.memory_limit || 12;
   renderMemoryNotes();

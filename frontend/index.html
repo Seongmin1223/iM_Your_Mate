@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>iM your mate · 데모</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
-  <link rel="stylesheet" href="/styles.css?v=5">
+  <link rel="stylesheet" href="/styles.css?v=6">
 </head>
 <body>
   <div class="phone" id="phone">
@@ -281,20 +281,11 @@
             </div>
             <div class="panel flat">
               <div class="panel-head">
-                <h2>⚡ 사전 입력(Pre-fill) 바로 체험</h2>
-                <span class="cap-badge">2단계 확인</span>
+                <h2>진행 중 과업 보드</h2>
+                <span id="board-progress" class="cap-badge">0 / 0 단계</span>
               </div>
-              <p class="mem-sub">기억 노트와 보유 계좌(목업)를 실행 직전 화면에서만 합쳐 보여줘요. 탭해서 바로 열어보세요.</p>
-              <div class="pf-quick-grid">
-                <button type="button" class="pf-quick-btn" data-prefill-tool="jeonse_loan_apply"><b>🏠 무방문전세대출</b><span>상품 경로 직접 선택</span></button>
-                <button type="button" class="pf-quick-btn" data-prefill-tool="deposit_collateral_loan"><b>💰 예적금담보대출</b><span>상환방식 직접 선택</span></button>
-                <button type="button" class="pf-quick-btn" data-prefill-tool="oneshot_limit_check"><b>🔍 원샷 한도조회</b><span>기억노트·신용 자동채움</span></button>
-                <button type="button" class="pf-quick-btn" data-prefill-tool="quick_transfer"><b>💸 원탭 축의금 이체</b><span>금액·문구 미리 채움</span></button>
-              </div>
-            </div>
-            <div class="panel flat">
-              <div class="panel-head"><h2>진행 중 과업 보드</h2></div>
-              <ul id="board-list" class="board-list"><li class="muted">아직 챙길 항목이 없어요</li></ul>
+              <div class="board-track"><i id="board-fill"></i></div>
+              <ul id="board-list" class="board-list"><li class="empty">아직 챙길 항목이 없어요</li></ul>
             </div>
             <div id="areas" class="areas"></div>
           </div>
@@ -388,6 +379,6 @@
 
     <div id="toast" class="toast hidden"></div>
   </div>
-  <script src="/app.js?v=5"></script>
+  <script src="/app.js?v=6"></script>
 </body>
 </html>

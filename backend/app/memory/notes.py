@@ -19,7 +19,10 @@ DEFAULT_MAX_NOTES = 12
 _PII_TOKENS = ("[주민번호]", "[카드번호]", "[계좌번호]", "[전화번호]", "[이메일]", "[상세주소]")
 _KEY_CLEAN_RE = re.compile(r"[^a-z0-9._-]+")
 
-_INCOME_RE = re.compile(r"연봉\s*(\d{1,2}(?:,\d{3})?|\d{3,4}|\d\s*천\s*(?:\d\s*백)?)\s*(?:만\s*원?|만원)?")
+_INCOME_RE = re.compile(
+    r"(?:연봉|연\s*소득|소득)(?:이|은|는|도)?\s*(?:약\s*)?"
+    r"(\d+(?:\.\d+)?\s*억(?:\s*\d{1,4}\s*천(?:\s*만)?)?|\d{1,2}(?:,\d{3})?|\d{3,4}|\d\s*천(?:\s*\d\s*백)?)\s*(?:만\s*원?|만원|원)?"
+)
 _REGION_RE = re.compile(
     r"(서울|대구|경북|부산|인천|경기|대전|광주|울산|세종|제주)(?:시|도|에|에서)?\s*(?:살|사|자취|거주|이사|출퇴근)"
 )
@@ -59,6 +62,13 @@ def sanitize_draft(draft: MemoryNoteDraft) -> MemoryNoteDraft | None:
 
 def _format_krw_man(raw: str) -> str:
     clean = raw.replace(" ", "").replace(",", "")
+    if "억" in clean:
+        parts = clean.split("억", 1)
+        eok = parts[0]
+        rest = parts[1].replace("만원", "").replace("만", "").replace("원", "")
+        if rest:
+            return f"{eok}억 {rest}만 원" if "천" in rest else f"{eok}억 {rest}만 원"
+        return f"{eok}억 원"
     if "천" in clean:
         return f"{clean}만 원" if not clean.endswith("원") else clean
     if clean.isdigit():

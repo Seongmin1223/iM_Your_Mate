@@ -48,6 +48,29 @@ def _mem_map(notes: Sequence[MemoryNote]) -> dict[str, MemoryNote]:
     return {n.key: n for n in notes}
 
 
+def _find_note(
+    notes: Sequence[MemoryNote],
+    exact_key: str,
+    keywords: Sequence[str] = (),
+) -> MemoryNote | None:
+    """정확한 key 우선 조회 후, LLM이 다른 key로 저장한 기억 노트도 summary/key 키워드로 매칭."""
+    for n in reversed(notes):
+        if n.key == exact_key:
+            return n
+    if keywords:
+        for n in reversed(notes):
+            hay = f"{n.key} {n.summary} {n.value}".lower()
+            if any(k.lower() in hay for k in keywords):
+                return n
+    return None
+
+
+def _note_val(note: MemoryNote | None) -> str:
+    if not note:
+        return ""
+    return (note.value or note.summary).strip()
+
+
 def _extract_amount(text: str) -> str | None:
     if m := _AMT_MAN_RE.search(text or ""):
         return f"{int(m.group(1)) * 10000:,}원"
@@ -224,24 +247,26 @@ def build_prefill(
         )
 
     if tool_name == "oneshot_limit_check":
-        inc = mem.get("profile.income_band")
-        dep = mem.get("housing.deposit")
-        reg = mem.get("profile.region")
-        dep_val = dep.value if dep else (_extract_eok_amount(user_text) or chat_amt or "")
+        inc = _find_note(memory_notes, "profile.income_band", ("income", "salary", "연봉", "소득"))
+        dep = _find_note(memory_notes, "housing.deposit", ("deposit", "보증금", "전세금"))
+        reg = _find_note(memory_notes, "profile.region", ("region", "거주", "지역"))
+        inc_val = _note_val(inc)
+        dep_val = _note_val(dep) or _extract_eok_amount(user_text) or chat_amt or ""
         dep_src = "memory_note" if dep else ("chat_context" if dep_val else "mock_bank")
         dep_lbl = "기억 노트" if dep else ("대화 맥락" if dep_val else "직접 선택")
         fields = [
-            _f("income", "연 소득 (참고)", inc.value if inc else "",
-               "memory_note" if inc else "mock_bank", "기억 노트" if inc else "직접 선택",
+            _f("income", "연 소득 (참고)", inc_val,
+               "memory_note" if inc_val else "mock_bank", "기억 노트" if inc_val else "직접 선택",
                placeholder="연 소득 구간을 입력하거나 고르세요",
                suggestions=[
-                   *([_s(inc.value, "기억 노트 저장값", "memory_note", "기억 노트")] if inc else []),
+                   *([_s(inc_val, "기억 노트 저장값", "memory_note", "기억 노트")] if inc_val else []),
                    _s("3,500만 원", "사회초년생 평균 구간", "mock_bank", "추천 구간"),
                    _s("5,000만 원", "3년 차 직장인 구간", "mock_bank", "추천 구간"),
                ]),
             _f("deposit", "희망 보증금·자금", dep_val, dep_src, dep_lbl,
                placeholder="필요 금액을 입력하거나 고르세요",
                suggestions=[
+                   *([_s(_note_val(dep), "기억 노트 저장값", "memory_note", "기억 노트")] if dep else []),
                    _s("1억 5,000만 원", "청년 원룸·오피스텔 평균", "mock_bank", "추천 예시"),
                    _s("2억 원", "청년 전세 보증금 구간", "mock_bank", "추천 예시"),
                    _s("3,000만 원", "생활·신용 자금 조회", "mock_bank", "추천 예시"),
@@ -255,7 +280,7 @@ def build_prefill(
                ]),
         ]
         if reg:
-            fields.append(_f("region", "거주 지역", reg.value, "memory_note", "기억 노트"))
+            fields.append(_f("region", "거주 지역", _note_val(reg), "memory_note", "기억 노트"))
         return PrefillPayload(
             title="iM 원샷한도조회 사전 입력 (참고용)",
             fields=fields,
@@ -266,9 +291,10 @@ def build_prefill(
         )
 
     if tool_name == "jeonse_loan_apply":
-        inc = mem.get("profile.income_band")
-        dep = mem.get("housing.deposit")
-        dep_val = dep.value if dep else (_extract_eok_amount(user_text) or "")
+        inc = _find_note(memory_notes, "profile.income_band", ("income", "salary", "연봉", "소득"))
+        dep = _find_note(memory_notes, "housing.deposit", ("deposit", "보증금", "전세금"))
+        inc_val = _note_val(inc)
+        dep_val = _note_val(dep) or _extract_eok_amount(user_text) or ""
         dep_src = "memory_note" if dep else ("chat_context" if dep_val else "mock_bank")
         dep_lbl = "기억 노트" if dep else ("대화 맥락" if dep_val else "직접 선택")
         return PrefillPayload(
@@ -284,7 +310,7 @@ def build_prefill(
                 _f("deposit", "임차 보증금", dep_val, dep_src, dep_lbl,
                    placeholder="임차 보증금을 입력하거나 고르세요",
                    suggestions=[
-                       *([_s(dep.value, "기억 노트 저장값", "memory_note", "기억 노트")] if dep else []),
+                       *([_s(_note_val(dep), "기억 노트 저장값", "memory_note", "기억 노트")] if dep else []),
                        _s("1억 5,000만 원", "2030 원룸·투룸 예시", "mock_bank", "추천 예시"),
                        _s("2억 원", "청년 전세 주요 구간", "mock_bank", "추천 예시"),
                    ]),
@@ -295,11 +321,11 @@ def build_prefill(
                        _s("1억 2,000만 원", "보증금 1.5억의 80% 이내", "mock_bank", "추천 예시"),
                        _s("1억 6,000만 원", "보증금 2억의 80% 이내", "mock_bank", "추천 예시"),
                    ]),
-                _f("income", "연 소득 (참고)", inc.value if inc else "",
-                   "memory_note" if inc else "mock_bank", "기억 노트" if inc else "직접 선택",
+                _f("income", "연 소득 (참고)", inc_val,
+                   "memory_note" if inc_val else "mock_bank", "기억 노트" if inc_val else "직접 선택",
                    placeholder="연 소득을 입력하거나 고르세요",
                    suggestions=[
-                       *([_s(inc.value, "기억 노트 저장값", "memory_note", "기억 노트")] if inc else []),
+                       *([_s(inc_val, "기억 노트 저장값", "memory_note", "기억 노트")] if inc_val else []),
                        _s("3,500만 원", "청년 버팀목·일반 비교 구간", "mock_bank", "추천 구간"),
                        _s("5,000만 원", "일반 직장인 구간", "mock_bank", "추천 구간"),
                    ]),

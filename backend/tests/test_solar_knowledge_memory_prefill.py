@@ -641,3 +641,47 @@ def test_deposit_and_jeonse_prefill_with_autofill_suggestions_and_delegation_sco
     assert "2억" in pf2["deposit"]["value"]
     assert pf2["income"]["value"] == "" and len(pf2["income"]["suggestions"]) >= 2
 
+
+def test_income_eok_and_fuzzy_memory_prefill_fills_jeonse_and_oneshot(client):
+    # 1) "연봉 1억" + "보증금 2억" 대화 → 규칙 추출로 기억 노트 저장 → 무방문전세대출/원샷 Pre-fill 자동 채움
+    r1 = client.post("/api/chat", json={
+        "daily_mate": "dandi",
+        "message": "대구 살고 연봉 1억이야. 보증금 2억 전세 알아보고 있어",
+    }).json()
+    sid = r1["session_id"]
+    notes = client.get(f"/api/sessions/{sid}/memory").json()
+    assert any("1억" in n["value"] for n in notes)
+
+    pf_j = client.get(f"/api/sessions/{sid}/prefill/jeonse_loan_apply").json()
+    j_map = {f["key"]: f for f in pf_j["fields"]}
+    assert j_map["income"]["source"] == "memory_note" and "1억" in j_map["income"]["value"]
+    assert j_map["deposit"]["source"] == "memory_note" and "2억" in j_map["deposit"]["value"]
+
+    # 2) LLM이 다른 key(예: annual_salary)로 저장한 기억 노트도 키워드 매칭으로 Pre-fill 자동 채움
+    fuzzy_notes = [
+        MemoryNote(id="f1", category="profile", key="annual_salary", summary="연봉 1억 원 직장인", value="1억 원", source_character="ttokdi"),
+        MemoryNote(id="f2", category="housing", key="jeonse_budget", summary="희망 보증금 2억 5천만 원", value="2억 5천만 원", source_character="ttokdi"),
+    ]
+    pf_f = build_prefill("jeonse_loan_apply", memory_notes=fuzzy_notes)
+    assert pf_f is not None
+    f_map = {f.key: f for f in pf_f.fields}
+    assert f_map["income"].source == "memory_note" and "1억" in f_map["income"].value
+    assert f_map["deposit"].source == "memory_note" and "2억 5천" in f_map["deposit"].value
+
+
+def test_checklist_toggle_tracks_progress_n_of_N(client):
+    r1 = client.post("/api/chat", json={
+        "daily_mate": "dandi",
+        "target_character": "ttokdi",
+        "message": "보증금 2억 전세대출 알아보고 있어",
+    }).json()
+    sid = r1["session_id"]
+    sess = client.get(f"/api/sessions/{sid}").json()
+    assert len(sess["checklist"]) >= 1 and sess["completed_checklist"] == []
+
+    first_item = sess["checklist"][0]
+    t1 = client.post(f"/api/sessions/{sid}/checklist/toggle", json={"item": first_item}).json()
+    assert first_item in t1["completed_checklist"]
+    t2 = client.post(f"/api/sessions/{sid}/checklist/toggle", json={"item": first_item}).json()
+    assert first_item not in t2["completed_checklist"]
+

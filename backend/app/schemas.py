@@ -272,6 +272,7 @@ class SessionView(BaseModel):
     active_character: CharacterId
     return_stack: list[str]
     checklist: list[str]
+    completed_checklist: list[str] = Field(default_factory=list)
     memory_notes: list[MemoryNote] = Field(default_factory=list)
     memory_limit: int = 12
     chemi: dict[str, int]
