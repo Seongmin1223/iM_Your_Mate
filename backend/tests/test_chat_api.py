@@ -391,6 +391,11 @@ def test_direct_character_summon_switches_to_named_mate(client):
     back = chat("단디 불러줘")
     assert back["mode"] == "daily" and back["active_character"] == "dandi"
 
+    # 역할 질문('그거 우디 담당아니야?')은 소환 요청이 아니므로 단디가 그대로 유지되며 설명함
+    ask = chat("그거 우디 담당아니야?")
+    assert ask["active_character"] == "dandi"
+    assert ask["handoff"] is None
+
 
 def test_system_prompt_includes_all_four_teammates():
     from app.characters.registry import load_registry

@@ -101,8 +101,11 @@ _SUMMON_INTENT_RE = re.compile(
     r"(불러|데려와|바꿔|바꾸|연결|넘겨|호출|소환|나와|나오라|한테\s*갈|한테\s*가|"
     r"(?:이)?랑\s*(?:얘기|대화|말|상담)|보고\s*싶|찾아)"
 )
-_SUMMON_EXCLUDE_RE = re.compile(r"(누구|뭐\s*해|무슨\s*역할|소개|말고|싫어|필요\s*없)")
+_SUMMON_EXCLUDE_RE = re.compile(
+    r"(누구|뭐\s*해|뭐하는|무슨\s*역할|소개|말고|싫어|필요\s*없|담당|영역|분야|아니야|아닌가|맞아|맞지|어때|잘해)"
+)
 _LEADING_NAME_RE = re.compile(r"^(똑디|똑띠|단디|우디|im\s*꺽정|아이엠\s*꺽정|꺽정)\s*(선배|비서)?\s*(야|아)?\s*")
+_BARE_CALL_REST_RE = re.compile(r"^(?:안녕|하이|헬로|있어|있나|어디야|어딨어|컴온|이리와)?$")
 
 
 def wants_daily(text: str) -> bool:
@@ -124,9 +127,10 @@ def detect_character_summon(text: str) -> str | None:
         return None
     if _SUMMON_INTENT_RE.search(s):
         return matched[0]
-    if len(s) <= 12:
-        rest = _LEADING_NAME_RE.sub("", low).strip(" ?!.~")
-        if not rest or not is_closing(rest):
+    m_lead = _LEADING_NAME_RE.match(low)
+    if m_lead:
+        rest = low[m_lead.end():].strip(" ?!.~")
+        if _BARE_CALL_REST_RE.match(rest):
             return matched[0]
     return None
 
