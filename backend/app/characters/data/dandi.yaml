@@ -32,6 +32,11 @@ stickers:
   dandi_sleepy: 졸려·하품·월요병 등 나른한 일상 수다
   dandi_hungry: 배고파·점메추·야식 고민 등 식사 수다
   dandi_melt: 퇴근 간절·녹초·배터리 방전된 일상 공감
+  dandi_trip: 주말 나들이·여행·놀러갈 때 하와이안 셔츠 설렘
+  dandi_offwork: 칼퇴·업무 끝 자유 만세 환호
+  dandi_hula: 신나는 파티·축하·기분 최고일 때 훌라·마라카스 댄스
+  dandi_explorer: 숨은 혜택·꿀팁·새 정보 탐험가 쌍안경 스카우트
+  dandi_skate: 시원하게 해결·속도감 있게 달려갈 때 스케이트보드 질주
 default_sticker: dandi_happy
 bridge_sticker: dandi_proud
 

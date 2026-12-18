@@ -167,7 +167,7 @@ def _refine_sticker(
 
     # 3) D 계약 경고·금지유도 적발 시 웃는 표정이면 정밀 점검 표정으로 교정
     if cid == "kkeokjeong" and (hits & {"legal_verdict", "legal_drafting", "false_reassurance"}):
-        if sid.endswith(("_laugh", "_sleepy", "_hungry", "_melt")) and "kkeokjeong_check" in character.stickers:
+        if sid.endswith(("_laugh", "_sleepy", "_hungry", "_melt", "_trip", "_offwork")) and "kkeokjeong_check" in character.stickers:
             notes.append("계약·경고 맥락에 맞춰 스티커를 kkeokjeong_check로 보정함")
             return "kkeokjeong_check"
 

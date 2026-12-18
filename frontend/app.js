@@ -3,18 +3,30 @@
 // 대화는 /api/chat/stream (SSE) 으로 받아 typing → bridge → typing → turn 순서로 그린다.
 
 const $ = (sel) => document.querySelector(sel);
-const ASSET_VER = "v=10";
+const ASSET_VER = "v=13";
 const COSTUME_MAP = {
-  costume_dandi_santa:     { char: "dandi",      kit: "dandi_santa",     moods: ["happy", "comfort", "alert", "panic", "proud"] },
-  costume_ttokdi_hanbok:   { char: "ttokdi",     kit: "ttokdi_hanbok",   moods: ["happy", "think", "strict", "cheer", "comfort"] },
-  costume_kkeokjeong_suit: { char: "kkeokjeong", kit: "kkeokjeong_suit", moods: ["check", "comfort", "laugh", "shield", "shock"] },
-  costume_woody_pajama:    { char: "woody",      kit: "woody_pajama",    moods: ["wizard", "comfort", "bell", "awake", "cheer"] },
+  costume_dandi_santa: {
+    char: "dandi", kit: "dandi_santa", moods: ["happy", "comfort", "alert", "panic", "proud"], fallback: "happy",
+    alias: { hula: "happy", skate: "happy", trip: "happy", offwork: "proud", explorer: "proud", glasses: "alert", suspect: "alert", hungry: "comfort", sleepy: "comfort", melt: "comfort" },
+  },
+  costume_ttokdi_hanbok: {
+    char: "ttokdi", kit: "ttokdi_hanbok", moods: ["happy", "think", "strict", "cheer", "comfort"], fallback: "happy",
+    alias: { memo: "think", guide: "think", scan: "think", travel: "happy", trip: "happy", offwork: "cheer", hungry: "comfort", sleepy: "comfort", melt: "comfort", sweat: "comfort" },
+  },
+  costume_kkeokjeong_suit: {
+    char: "kkeokjeong", kit: "kkeokjeong_suit", moods: ["check", "comfort", "laugh", "shield", "shock"], fallback: "laugh",
+    alias: { offwork: "laugh", trip: "laugh", hungry: "comfort", sleepy: "comfort", melt: "comfort" },
+  },
+  costume_woody_pajama: {
+    char: "woody", kit: "woody_pajama", moods: ["wizard", "comfort", "bell", "awake", "cheer"], fallback: "wizard",
+    alias: { moneygun: "cheer", cool: "cheer", trip: "cheer", offwork: "cheer", love: "comfort", happy: "comfort", hungry: "comfort", sleepy: "comfort", melt: "comfort", pout: "comfort" },
+  },
 };
 const MASCOT_MOODS = {
-  dandi:      { list: ["happy", "comfort", "alert", "panic"],  fallback: "happy" },
-  ttokdi:     { list: ["happy", "think", "cheer", "comfort"],  fallback: "happy" },
-  woody:      { list: ["wizard", "comfort", "awake", "cheer"], fallback: "wizard" },
-  kkeokjeong: { list: ["shield", "laugh", "check", "shock"],   fallback: "shield" },
+  dandi:      { list: ["happy", "comfort", "alert", "panic", "hula", "explorer", "skate"], fallback: "happy" },
+  ttokdi:     { list: ["happy", "think", "cheer", "comfort", "memo", "travel", "guide"],   fallback: "happy" },
+  woody:      { list: ["wizard", "comfort", "awake", "cheer", "moneygun", "love", "cool"], fallback: "wizard" },
+  kkeokjeong: { list: ["shield", "laugh", "check", "shock"],                               fallback: "shield" },
 };
 const WELCOME_COPY = {
   dandi:      { sticker: "dandi_happy",      title: "안녕! 난 단디 선배야!",     sub: "오늘도 생활비랑 꿀혜택, 나랑 같이 신나게 뚫어보자!" },
@@ -43,8 +55,10 @@ function STICKER(stickerId) {
     return `/assets/mascots/${charId}_mascot_${m}.jpg?${ASSET_VER}`;
   }
   const cid = S?.equippedCostumes?.[charId];
-  if (cid && COSTUME_MAP[cid] && COSTUME_MAP[cid].moods.includes(mood)) {
-    return `/assets/costumes/${COSTUME_MAP[cid].kit}/${COSTUME_MAP[cid].kit}_${mood}.jpg?${ASSET_VER}`;
+  const cm = cid ? COSTUME_MAP[cid] : null;
+  if (cm) {
+    const mapped = cm.moods.includes(mood) ? mood : (cm.alias?.[mood] || cm.fallback);
+    return `/assets/costumes/${cm.kit}/${cm.kit}_${mapped}.jpg?${ASSET_VER}`;
   }
   return `/assets/stickers/${stickerId}.jpg?${ASSET_VER}`;
 }
@@ -366,11 +380,12 @@ function showMain() {
 
 function defaultChips() {
   return [
-    { label: "🧠 내 조건 기억해줘 (대구·연봉3,500·월세50)", payload: { message: "대구 살고 연봉 3,500에 월세 50만 원이야" } },
-    { label: "💸 축의금 5만원 보내줘 (Pre-fill)", payload: { message: "축의금 5만원 보내줘" } },
+    { label: "💸 엄마한테 만원 보내줘", payload: { message: "나 엄마한테 만원 보내줘" } },
+    { label: "🍜 밥값 8만원 4명 N빵", payload: { message: "방금 밥값 8만원 4명이서 n빵해줘" } },
+    { label: "☕ 커피 참았어 5천원 저축", payload: { message: "오늘 커피 참았어 5천원 비상금박스에 넣어줘" } },
+    { label: "💰 월급 통장 쪼개기", payload: { message: "월급 들어왔는데 30만원 비상금으로 쪼개줘" } },
     { label: "🏦 전세대출 Pre-fill 보기", payload: { target_character: "ttokdi", message: "보증금 2억 전세대출 알아보고 있어" } },
     { label: "🛡️ 계약서 체크리스트 · 공공검증", payload: { target_character: "kkeokjeong", message: "자취방 임대차 계약서 체크리스트 확인해줘" } },
-    { label: "✈️ 오사카 여행 환전 (알림 구독)", payload: { message: "다음 달 오사카 여행 가는데 엔화 환전 알려줘" } },
   ];
 }
 

@@ -200,16 +200,16 @@ def test_all_declared_stickers_and_avatars_exist():
     from pathlib import Path
 
     assets = Path(__file__).resolve().parents[2] / "frontend" / "assets"
-    expected_counts = {"dandi": 10, "ttokdi": 10, "woody": 9, "kkeokjeong": 10}
+    expected_counts = {"dandi": 15, "ttokdi": 15, "woody": 14, "kkeokjeong": 12}
     assert {cid: len(REG[cid].stickers) for cid in expected_counts} == expected_counts
     for cid in expected_counts:
         assert (assets / "avatars" / f"{cid}.jpg").is_file()
-        for suffix in ("sleepy", "hungry", "melt"):
+        for suffix in ("sleepy", "hungry", "melt", "trip", "offwork"):
             assert f"{cid}_{suffix}" in REG[cid].stickers
         for sid in REG[cid].stickers:
             assert (assets / "stickers" / f"{sid}.jpg").is_file(), f"missing sticker asset: {sid}.jpg"
 
-    # 코스튬 4세트(24장) & 마스코트 4세트(16장) 전수 존재 확인
+    # 코스튬 4세트(24장) & 마스코트 4세트(기본 16 + 공식 IM FRIENDS 9 = 25장) 전수 존재 확인
     costume_specs = {
         "dandi_santa": ("happy", "comfort", "alert", "panic", "proud"),
         "ttokdi_hanbok": ("happy", "think", "strict", "cheer", "comfort"),
@@ -222,9 +222,9 @@ def test_all_declared_stickers_and_avatars_exist():
             assert (assets / "costumes" / kit / f"{kit}_{m}.jpg").is_file()
 
     mascot_specs = {
-        "dandi": ("happy", "comfort", "alert", "panic"),
-        "ttokdi": ("happy", "think", "cheer", "comfort"),
-        "woody": ("wizard", "comfort", "awake", "cheer"),
+        "dandi": ("happy", "comfort", "alert", "panic", "hula", "explorer", "skate"),
+        "ttokdi": ("happy", "think", "cheer", "comfort", "memo", "travel", "guide"),
+        "woody": ("wizard", "comfort", "awake", "cheer", "moneygun", "love", "cool"),
         "kkeokjeong": ("shield", "laugh", "check", "shock"),
     }
     for cid, moods in mascot_specs.items():

@@ -33,6 +33,11 @@ stickers:
   ttokdi_sleepy: 졸려·하품·월요병 등 나른한 일상 수다
   ttokdi_hungry: 배고파·점메추·야식 고민 등 식사 수다
   ttokdi_melt: 퇴근 간절·녹초·배터리 방전된 일상 공감
+  ttokdi_trip: 주말 나들이·외출·놀러갈 때 상쾌한 설렘
+  ttokdi_offwork: 할 일 완료·칼퇴 상쾌한 브이
+  ttokdi_memo: 중요 포인트·기준 발견 시 노란 수첩 즉석 메모
+  ttokdi_travel: 휴가·해외여행 준비할 때 밀짚모자+노란 캐리어 윙크
+  ttokdi_guide: 기준·규칙 딱 짚어 안내할 때 빨간 팻말 가이드
 default_sticker: ttokdi_happy
 bridge_sticker: ttokdi_happy
 
