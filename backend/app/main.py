@@ -22,6 +22,9 @@ from .config import Settings
 from .gateway.quota import (
     PREFILL_CONFIRM_LABEL, PREFILL_CONFIRM_TOKENS, can_chat, quota_left, quota_limit, today_kst,
 )
+from .journeys import (
+    JOURNEYS_BY_ID, serialize_journeys, track_journey_from_prefill_confirm, track_journey_from_subscription,
+)
 from .llm.base import TurnGenerator
 from .llm.demo import DemoGenerator
 from .memory.notes import remove_memory_note, upsert_memory_note
@@ -111,6 +114,7 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
                            active_character=state.active_character,  # type: ignore[arg-type]
                            return_stack=list(state.return_stack), checklist=state.checklist,
                            completed_checklist=list(state.completed_checklist),
+                           journeys=serialize_journeys(state.journeys),
                            memory_notes=list(state.memory_notes),
                            memory_limit=effective_memory_limit(settings.memory_max_notes, state.chemi),
                            chemi=state.chemi,
@@ -247,6 +251,18 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
             "completed_checklist": list(state.completed_checklist),
         }
 
+    @app.post("/api/sessions/{session_id}/journeys/{journey_id}/advance")
+    async def advance_journey(session_id: str, journey_id: str) -> dict:
+        """시연용: 은행 공식 심사·실행 단계가 다음 단계로 넘어간 상태를 반영한다."""
+        state = must_get(session_id)
+        j = JOURNEYS_BY_ID.get(journey_id)
+        if not j:
+            raise HTTPException(status_code=404, detail="없는 금융 과업")
+        cur = state.journeys.get(journey_id, 0)
+        state.journeys[journey_id] = min(len(j.steps), cur + 1)
+        store.save(state)
+        return {"journeys": serialize_journeys(state.journeys)}
+
     @app.get("/api/sessions/{session_id}/memory", response_model=list[MemoryNote])
     async def list_memory(session_id: str) -> list[MemoryNote]:
         return must_get(session_id).memory_notes
@@ -299,8 +315,8 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
         return payload
 
     @app.post("/api/sessions/{session_id}/prefill/confirm")
-    async def confirm_prefill(session_id: str) -> dict:
-        """사전 입력 확인 시트 실행(목업) 시 소량 에너지(+10) 점진 차감.
+    async def confirm_prefill(session_id: str, body: dict[str, Any] = Body(default_factory=dict)) -> dict:
+        """사전 입력 확인 시트 실행(목업) 시 소량 에너지(+10) 점진 차감 및 금융 과업 단계 전진.
 
         금소법 부당권유·다크패턴 방지를 위해 실제 금융거래(이체·한도조회·저축) 확인에는 상점 리워드를 적립하지 않는다.
         """
@@ -309,6 +325,9 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
         before_left = quota_left(state, settings, today=today)
         state.sync_quota_day(today)
         state.daily_tokens_used += PREFILL_CONFIRM_TOKENS
+        tool_name = str(body.get("tool", "")).strip()
+        if tool_name:
+            track_journey_from_prefill_confirm(state.journeys, tool_name)
         store.save(state)
         after_left = quota_left(state, settings, today=today)
         return {
@@ -317,6 +336,7 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
             "token_cost": PREFILL_CONFIRM_TOKENS,
             "token_label": PREFILL_CONFIRM_LABEL,
             "task_grace": bool(after_left == 0 and (before_left == 0 or state.mode == "specialist")),
+            "journeys": serialize_journeys(state.journeys),
         }
 
     # ---------- 메이트 꾸미기 상점 & iM뱅크 일상 거래 우대 (비금전 목업) ----------
@@ -525,6 +545,7 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
             sub, reply = triggers.accept(state)
         except LookupError as e:
             raise HTTPException(status_code=409, detail=str(e)) from e
+        track_journey_from_subscription(state.journeys, sub.kind)
         store.save(state)
         return {"subscription": sub.model_dump(), "reply": reply, "owner": sub.owner}
 

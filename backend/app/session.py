@@ -50,6 +50,8 @@ class SessionState:
     history: deque[Message] = field(default_factory=lambda: deque(maxlen=TRANSCRIPT_LIMIT))
     checklist: list[str] = field(default_factory=list)
     completed_checklist: list[str] = field(default_factory=list)
+    # 금융 과업(여정)별 단계 추적 (예: {"jeonse": 2} = 전세자금 준비 4단계 중 2단계 완료 · 3단계 은행 심사 대기)
+    journeys: dict[str, int] = field(default_factory=dict)
     # L5 보이는 기억 노트: 대화 원문(history)과 물리적으로 분리된 추상화 특징 (상한 12개)
     memory_notes: list[MemoryNote] = field(default_factory=list)
     chemi: dict[str, int] = field(default_factory=lambda: {c: 0 for c in CHARACTER_IDS})
@@ -148,6 +150,7 @@ class SessionState:
             "history": [{"role": m.role, "text": m.text, "character": m.character} for m in self.history],
             "checklist": self.checklist,
             "completed_checklist": self.completed_checklist,
+            "journeys": self.journeys,
             "memory_notes": [n.model_dump() for n in self.memory_notes],
             "chemi": self.chemi,
             "pending_offer": None if p is None else {
@@ -187,6 +190,7 @@ class SessionState:
             history=deque((Message(**m) for m in d.get("history", [])), maxlen=TRANSCRIPT_LIMIT),
             checklist=list(d.get("checklist", [])),
             completed_checklist=list(d.get("completed_checklist", [])),
+            journeys={str(k): int(v) for k, v in d.get("journeys", {}).items()},
             memory_notes=[MemoryNote.model_validate(n) for n in d.get("memory_notes", [])],
             chemi={**{c: 0 for c in CHARACTER_IDS}, **d.get("chemi", {})},
             pending_offer=None if not p else PendingOffer(

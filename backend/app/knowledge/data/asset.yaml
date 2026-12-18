@@ -5,7 +5,7 @@ cards:
     default: false
     title: 적금 중도해지 방어 & iM뱅크 예금담보대출 비교
     as_of: "2026 기준"
-    keywords: [중도해지, 해지, 깨, 급전, 급한, 예담대, 예금담보대출, 담보대출]
+    keywords: [중도해지, 해지, 깨, 깰, 급전, 급한, 급해, 예담대, 예금담보대출, 담보대출]
     memory_keys: [goal.saving_target]
     related_cards: [asset_im_parking_short_saving, daily_im_tools_etiquette]
     handoff_note: "적금 중도해지 손실과 예금담보대출 비교는 C 영역(우디)에서 차분히 따져볼 수 있다."

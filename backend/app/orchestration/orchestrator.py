@@ -24,6 +24,7 @@ from ..gateway.pii import mask_pii
 from ..gateway.quota import estimate_turn_tokens, quota_left, today_kst
 from ..gateway.router import detect_character_summon, has_damage, has_fraud_signal, is_closing, route, wants_daily
 from ..guardrail.filters import apply_guardrails
+from ..journeys import track_journey_from_turn
 from ..knowledge.retriever import format_knowledge_blocks, retrieve_knowledge
 from ..llm.base import Situation, TurnContext, TurnGenerator
 from ..llm.demo import retry_turn
@@ -431,6 +432,13 @@ class Orchestrator:
                                                turn_index=state.turns_used)
         if turn.checklist_add and turn.checklist_add not in state.checklist:
             state.checklist.append(turn.checklist_add)
+        track_journey_from_turn(
+            state.journeys,
+            domain=ctx.route.domain,
+            user_text=masked.text,
+            tool_name=turn.tool_call.name if turn.tool_call else None,
+            cta=turn.handoff_cta,
+        )
         before_chemi = state.chemi.get(char.id, 0)
         before_lv, _, _ = chemi_stage_for(before_chemi)
         state.add_chemi(char.id, turn.chemi_delta)

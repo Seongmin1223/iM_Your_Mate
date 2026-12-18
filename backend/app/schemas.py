@@ -6,7 +6,7 @@ LLM 은 자유 텍스트 대신 이 형태로만 답하고, 프론트는 필드�
 from __future__ import annotations
 
 from enum import Enum
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -273,6 +273,7 @@ class SessionView(BaseModel):
     return_stack: list[str]
     checklist: list[str]
     completed_checklist: list[str] = Field(default_factory=list)
+    journeys: list[dict[str, Any]] = Field(default_factory=list)
     memory_notes: list[MemoryNote] = Field(default_factory=list)
     memory_limit: int = 12
     chemi: dict[str, int]

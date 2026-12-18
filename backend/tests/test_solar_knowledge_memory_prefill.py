@@ -685,3 +685,36 @@ def test_checklist_toggle_tracks_progress_n_of_N(client):
     t2 = client.post(f"/api/sessions/{sid}/checklist/toggle", json={"item": first_item}).json()
     assert first_item not in t2["completed_checklist"]
 
+
+def test_financial_journey_pipeline_tracks_ai_public_and_bank_stages(client):
+    # 1) 똑디 전세 상담 → 전세자금 준비 1/4 단계 자동 생성 (현재 2단계: 공공검증 진행 중)
+    r1 = client.post("/api/chat", json={
+        "daily_mate": "dandi",
+        "target_character": "ttokdi",
+        "message": "보증금 2억 전세대출 알아보고 있어",
+    }).json()
+    sid = r1["session_id"]
+    j1 = {j["id"]: j for j in client.get(f"/api/sessions/{sid}").json()["journeys"]}
+    assert j1["jeonse"]["completed"] == 1 and j1["jeonse"]["total"] == 4
+    assert j1["jeonse"]["steps"][0]["state"] == "done" and j1["jeonse"]["steps"][1]["state"] == "active"
+
+    # 2) iM꺽정 계약서 점검 → 전세자금 준비 2/4 (현재 3단계: 은행 원샷·전세대출 사전심사!)
+    client.post("/api/chat", json={
+        "session_id": sid,
+        "target_character": "kkeokjeong",
+        "message": "임대차 계약서 체크리스트 확인해줘",
+    })
+    j2 = {j["id"]: j for j in client.get(f"/api/sessions/{sid}").json()["journeys"]}
+    assert j2["jeonse"]["completed"] == 2 and j2["jeonse"]["steps"][2]["actor_kind"] == "bank"
+    assert "contract" in j2
+
+    # 3) 전세대출 Pre-fill 확인 → 3/4 단계 (현재 4단계: 은행 보증기관 본심사!)
+    pf_ok = client.post(f"/api/sessions/{sid}/prefill/confirm", json={"tool": "jeonse_loan_apply"}).json()
+    j3 = {j["id"]: j for j in pf_ok["journeys"]}
+    assert j3["jeonse"]["completed"] == 3 and j3["jeonse"]["steps"][3]["state"] == "active"
+
+    # 4) 시연용 은행 심사 완료 반영 → 4/4 완료
+    adv = client.post(f"/api/sessions/{sid}/journeys/jeonse/advance").json()
+    j4 = {j["id"]: j for j in adv["journeys"]}
+    assert j4["jeonse"]["completed"] == 4 and j4["jeonse"]["is_done"] is True
+

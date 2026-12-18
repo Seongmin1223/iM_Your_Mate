@@ -289,6 +289,57 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .board-txt { flex: 1; word-break: keep-all; }
 .area-pf { padding-top: 8px; border-top: 1px dashed var(--line); display: flex; flex-direction: column; gap: 5px; }
 .area-pf-label { font-size: 11.5px; font-weight: 800; color: var(--mint-deep); }
+
+/* 금융 과업 단계 추적 카드 (AI 준비 ↔ 공공 검증 ↔ 은행 심사) */
+.board-capsule.readonly { cursor: default; }
+.journey-list { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.j-empty { font-size: 12.5px; color: var(--muted); line-height: 1.45; display: flex; flex-direction: column; gap: 8px; }
+.j-empty p { margin: 0; }
+.j-empty-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.journey-card {
+  border: 1.5px solid #cdebe4; border-radius: 16px; padding: 12px;
+  background: #f9fefd; display: flex; flex-direction: column; gap: 8px;
+}
+.journey-card.done { border-color: #b7e4d8; background: #f2fbf8; }
+.j-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.j-title { font-size: 14px; font-weight: 800; color: var(--ink); }
+.j-frac {
+  font-size: 11.5px; font-weight: 800; padding: 3px 9px; border-radius: 99px;
+  background: var(--mint-soft); color: var(--mint-deep);
+}
+.j-frac.done { background: var(--mint); color: #fff; }
+.j-status { font-size: 12px; font-weight: 700; color: var(--mint-deep); }
+.j-steps { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+.j-step {
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+  border-radius: 14px; border: 1.5px solid #e2e8f0; background: #fff;
+}
+.j-step.done { background: #f2fbf8; border-color: #bfe7df; }
+.j-step.active { background: #eef6ff; border-color: #93c5fd; box-shadow: 0 2px 6px rgba(37, 99, 235, .08); }
+.j-step.pending { opacity: .72; }
+.j-step-num {
+  flex-shrink: 0; font-size: 10.5px; font-weight: 800; padding: 3px 7px;
+  border-radius: 99px; background: #eef2f6; color: var(--sub);
+}
+.j-step.done .j-step-num { background: var(--mint); color: #fff; }
+.j-step.active .j-step-num { background: #2563eb; color: #fff; }
+.j-step-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.j-step-body b { font-size: 12.5px; color: var(--ink); line-height: 1.3; }
+.j-actor {
+  align-self: flex-start; font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 6px;
+}
+.j-actor.ai { background: var(--mint-soft); color: var(--mint-deep); }
+.j-actor.public { background: #fff3d6; color: #9a5b00; }
+.j-actor.bank { background: #e8ecf8; color: #2b4db8; }
+.j-st-tag { flex-shrink: 0; font-size: 10.5px; font-weight: 800; padding: 2px 7px; border-radius: 99px; }
+.j-st-tag.done { color: var(--mint-deep); background: var(--mint-soft); }
+.j-st-tag.active { color: #1d4ed8; background: #dbeafe; }
+.j-st-tag.pending { color: var(--muted); background: #f1f5f9; }
+.j-adv-btn {
+  align-self: flex-end; font-size: 11px; font-weight: 700; padding: 5px 10px;
+  border-radius: 99px; border: 1px solid #cbd5e1; background: #fff; color: var(--sub); cursor: pointer;
+}
+.j-adv-btn:hover { border-color: var(--mint); color: var(--mint-deep); }
 .areas { display: grid; gap: 10px; }
 .area { background: #fff; border-radius: 18px; padding: 14px; border: 1.5px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
 .area-head { display: flex; gap: 10px; align-items: center; text-align: left; }

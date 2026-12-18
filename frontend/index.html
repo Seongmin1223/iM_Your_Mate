@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>iM your mate · 데모</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
-  <link rel="stylesheet" href="/styles.css?v=6">
+  <link rel="stylesheet" href="/styles.css?v=7">
 </head>
 <body>
   <div class="phone" id="phone">
@@ -218,7 +218,8 @@
       <div id="main" class="main hidden">
         <nav class="line-tabs">
           <button class="tab active" data-view="chat">대화창</button>
-          <button class="tab" data-view="lounge">전문 영역 모아보기</button>
+          <button class="tab" data-view="board">과업 · 기억</button>
+          <button class="tab" data-view="lounge">전문 영역</button>
           <button class="new-context" id="new-context">↻ 새 대화</button>
         </nav>
         <div id="token-meter" class="token-meter hidden">
@@ -268,8 +269,16 @@
           </form>
         </div>
 
-        <div id="view-lounge" class="view hidden">
+        <div id="view-board" class="view hidden">
           <div class="lounge">
+            <div class="panel flat">
+              <div class="panel-head">
+                <h2>진행 중 과업 보드</h2>
+                <span id="journey-count" class="cap-badge">진행 0건</span>
+              </div>
+              <p class="mem-sub">AI 사전 준비부터 공공 검증·은행 공식 심사까지 전체 몇 단계 중 어디인지 자동 추적해요.</p>
+              <div id="journey-list" class="journey-list"></div>
+            </div>
             <div class="panel flat">
               <div class="panel-head">
                 <h2>보이는 기억 노트</h2>
@@ -279,14 +288,18 @@
               <ul id="memory-list" class="memory-list"><li class="empty">아직 기억해 둔 특징이 없어요</li></ul>
               <button class="mem-clear-row hidden" id="memory-clear">기억 노트 전체 비우기</button>
             </div>
-            <div class="panel flat">
+            <div class="panel flat" id="memo-panel">
               <div class="panel-head">
-                <h2>진행 중 과업 보드</h2>
-                <span id="board-progress" class="cap-badge">0 / 0 단계</span>
+                <h2>메이트 상담 참고 메모</h2>
+                <span id="board-progress" class="cap-badge">0건</span>
               </div>
-              <div class="board-track"><i id="board-fill"></i></div>
-              <ul id="board-list" class="board-list"><li class="empty">아직 챙길 항목이 없어요</li></ul>
+              <ul id="board-list" class="board-list"><li class="empty">상담 중 짚어 준 점검 메모가 여기에 모여요</li></ul>
             </div>
+          </div>
+        </div>
+
+        <div id="view-lounge" class="view hidden">
+          <div class="lounge">
             <div id="areas" class="areas"></div>
           </div>
         </div>
@@ -379,6 +392,6 @@
 
     <div id="toast" class="toast hidden"></div>
   </div>
-  <script src="/app.js?v=6"></script>
+  <script src="/app.js?v=7"></script>
 </body>
 </html>
