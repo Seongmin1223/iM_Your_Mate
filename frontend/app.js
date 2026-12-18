@@ -3,7 +3,7 @@
 // 대화는 /api/chat/stream (SSE) 으로 받아 typing → bridge → typing → turn 순서로 그린다.
 
 const $ = (sel) => document.querySelector(sel);
-const ASSET_VER = "v=8";
+const ASSET_VER = "v=9";
 const COSTUME_MAP = {
   costume_dandi_santa:     { char: "dandi",      kit: "dandi_santa",     moods: ["happy", "comfort", "alert", "panic", "proud"] },
   costume_ttokdi_hanbok:   { char: "ttokdi",     kit: "ttokdi_hanbok",   moods: ["happy", "think", "strict", "cheer", "comfort"] },
@@ -72,6 +72,7 @@ const TOOL = {
 
 const S = { chars: {}, order: [], session: null, daily: null, active: null, mode: "daily", busy: false, engine: "",
             afterStart: null, notifs: [], subs: [], events: [], memory: [], memoryLimit: 12, prefillDone: null,
+            prefillTool: "", prefillTitle: "", localDrafts: {}, journeys: [],
             quotaLeft: null, quotaLimit: null, lastTokenCost: 0, lastTokenLabel: "", taskGrace: false,
             shop: null, equippedThemeClass: "", equippedCostumeBadge: "", equippedCostumes: {},
             mascotMode: false, chemiStage: "", lastStickerByChar: {} };
@@ -164,6 +165,7 @@ function bindAppShell() {
   $("#memory-clear").onclick = clearMemoryAll;
   $("#memory-clear-all").onclick = clearMemoryAll;
   $("#prefill-confirm").onclick = confirmPrefill;
+  $("#prefill-close").onclick = closePrefillWithDraftSave;
   $("#perk-toggle").onclick = toggleImPerk;
   $("#invite-btn").onclick = inviteFriend;
   $("#mascot-toggle").onclick = toggleMascotMode;
@@ -193,7 +195,8 @@ function bindAppShell() {
   });
   $("#push").onclick = () => { const id = $("#push").dataset.id; hidePush(); if (id) openNotification(id); };
   document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => $(`#${b.dataset.close}`).classList.add("hidden")));
-  ["#notif-sheet", "#demo-sheet", "#prefill-sheet"].forEach((s) => ($(s).onclick = (e) => { if (e.target === $(s)) $(s).classList.add("hidden"); }));
+  ["#notif-sheet", "#demo-sheet", "#journey-sheet"].forEach((s) => ($(s).onclick = (e) => { if (e.target === $(s)) $(s).classList.add("hidden"); }));
+  $("#prefill-sheet").onclick = (e) => { if (e.target === $("#prefill-sheet")) closePrefillWithDraftSave(); };
   $("#hide-amount").onchange = (e) => $("#phone").classList.toggle("amount-hidden", e.target.checked);
   document.querySelectorAll("[data-demo]").forEach((b) => (b.onclick = () => toast("데모에서는 메이트 기능만 동작해요")));
   const tick = () => {
@@ -804,14 +807,19 @@ function openPrefillSheet(payload, onConfirm, toolName = "") {
   };
   consent.onchange = syncConfirmState;
 
+  const localDraft = toolName ? S.localDrafts[toolName] : null;
   payload.fields.forEach((f) => {
-    const origValue = f.value || "";
+    const restored = localDraft?.values?.[f.label];
+    const origValue = (restored && restored !== f.value) ? restored : (f.value || "");
+    const isRestored = Boolean(restored && restored !== f.value) || f.source_label === "중간 저장 복원";
     const row = el("div", "pf-field");
     const head = el("div", "pf-field-head");
     const lbl = el("span", "pf-label");
     lbl.textContent = f.label;
     if (f.required !== false) lbl.appendChild(el("em", "pf-req", " *"));
-    const badge = el("span", `pf-src ${origValue ? f.source : "pick"}`, origValue ? f.source_label : "직접 선택");
+    const srcLabel = isRestored ? "중간 저장 복원" : (origValue ? f.source_label : "직접 선택");
+    const srcCls = isRestored ? "memory_note" : (origValue ? f.source : "pick");
+    const badge = el("span", `pf-src ${srcCls}`, srcLabel);
     head.append(lbl, badge);
 
     const wrap = el("div", `pf-input-wrap${origValue ? " is-prefilled" : " is-empty"}`);
@@ -819,6 +827,7 @@ function openPrefillSheet(payload, onConfirm, toolName = "") {
     input.type = "text";
     input.value = origValue;
     input.placeholder = f.placeholder || `${f.label} 입력`;
+    input.dataset.label = f.label;
     input.dataset.required = f.required === false ? "false" : "true";
     input.autocomplete = "off";
 
@@ -940,12 +949,51 @@ function openPrefillSheet(payload, onConfirm, toolName = "") {
   box.onmousedown = (e) => { if (!e.target.closest(".pf-field")) closeAllPops(); };
   S.prefillDone = onConfirm || null;
   S.prefillTool = toolName || "";
+  S.prefillTitle = payload.title || "";
   $("#prefill-sheet").classList.remove("hidden");
   syncConfirmState();
 }
 
+async function closePrefillWithDraftSave() {
+  const sheet = $("#prefill-sheet");
+  if (!sheet || sheet.classList.contains("hidden")) return;
+  const inputs = [...$("#prefill-fields").querySelectorAll("input")];
+  const values = {};
+  let filled = 0;
+  inputs.forEach((inp) => {
+    const k = inp.dataset.label || "";
+    const v = inp.value.trim();
+    if (k && v) { values[k] = v; filled += 1; }
+  });
+  const total = inputs.length;
+  const tool = S.prefillTool || "";
+  const title = S.prefillTitle || TOOL[tool] || "사전 입력";
+  sheet.classList.add("hidden");
+
+  if (tool && total > 0) {
+    const now = new Date();
+    const updatedAt = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+    S.localDrafts[tool] = { tool, title, values, filled, total, updated_at: updatedAt };
+    if (S.session) {
+      try {
+        const res = await fetch(`/api/sessions/${S.session}/prefill/draft`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tool, title, values, filled, total, updated_at: updatedAt }),
+        });
+        if (res.ok) {
+          const d = await res.json();
+          if (d.journeys) renderJourneys(d.journeys);
+        }
+      } catch { /* 로컬 초안은 유지 */ }
+    }
+    toast(`💾 '${title}' ${filled}/${total}칸 중간 저장됐어요 · 과업 보드에서 이어서 할 수 있어요`);
+  }
+}
+
 async function confirmPrefill() {
   $("#prefill-sheet").classList.add("hidden");
+  if (S.prefillTool) delete S.localDrafts[S.prefillTool];
   if (S.session) {
     try {
       const res = await fetch(`/api/sessions/${S.session}/prefill/confirm`, {
@@ -1312,15 +1360,36 @@ function openArea(id, task) {
   });
 }
 
+function buildStepperNodes(j, onSelect, selectedIdx = -1) {
+  const wrap = el("div", "j-stepper");
+  j.steps.forEach((st, idx) => {
+    const btn = el("button", `j-node ${st.state} ${st.actor_kind}${idx === selectedIdx ? " selected" : ""}`);
+    btn.type = "button";
+    btn.title = `${st.step}/${j.total} ${st.label} (${st.actor})`;
+    const dotTxt = st.state === "done" ? "✓" : st.state === "draft" ? "💾" : `${st.step}`;
+    const dot = el("span", "j-dot", dotTxt);
+    const lbl = el("span", "j-node-lbl", st.short_label || st.label);
+    const zoneTxt = st.state === "draft" ? "저장됨"
+      : st.actor_kind === "bank" ? "은행"
+      : st.actor_kind === "public" ? "공공" : "AI";
+    const zone = el("span", `j-node-zone ${st.state === "draft" ? "draft" : st.actor_kind}`, zoneTxt);
+    btn.append(dot, lbl, zone);
+    btn.onclick = (e) => { e.stopPropagation(); onSelect(idx); };
+    wrap.appendChild(btn);
+  });
+  return wrap;
+}
+
 function renderJourneys(journeys) {
   const box = $("#journey-list");
   if (!box) return;
   const list = Array.isArray(journeys) ? journeys : [];
+  S.journeys = list;
   if ($("#journey-count")) $("#journey-count").textContent = `진행 ${list.length}건`;
   box.innerHTML = "";
   if (!list.length) {
     const emp = el("div", "j-empty");
-    emp.appendChild(el("p", "", "아직 추적 중인 금융 과업이 없어요. 전세·예담대·여행 환전·계약서 상담을 시작하면 전체 단계와 은행 심사 현황이 자동으로 표시돼요."));
+    emp.appendChild(el("p", "", "아직 추적 중인 금융 과업이 없어요. 전세·예담대·환전·계약서 상담을 시작하거나 사전 입력을 열면 AI 준비부터 은행 내부 심사까지 자동 추적돼요."));
     const btns = el("div", "j-empty-btns");
     const b1 = el("button", "chip", "🏠 전세자금 준비 시작");
     b1.onclick = () => openArea("ttokdi", "보증금 2억 전세대출 알아보고 있어");
@@ -1332,50 +1401,140 @@ function renderJourneys(journeys) {
     return;
   }
   list.forEach((j) => {
-    const card = el("div", `journey-card${j.is_done ? " done" : ""}`);
+    const inBank = !j.is_done && j.current_actor_kind === "bank";
+    const card = el("div", `journey-card${j.is_done ? " done" : inBank ? " in-bank" : ""}`);
+    const focusIdx = Math.min(j.completed, j.total - 1);
+
     const head = el("div", "j-head");
-    head.append(
-      el("div", "j-title", `${j.icon} ${j.title}`),
-      el("span", `j-frac${j.is_done ? " done" : ""}`, `${j.completed} / ${j.total} 단계`),
-    );
-    const status = el("div", "j-status", `${j.bank_stage} · ${j.status_text}`);
-    const track = el("div", "board-track");
-    const fill = el("i");
-    fill.style.width = `${Math.round((j.completed / j.total) * 100)}%`;
-    track.appendChild(fill);
-
-    const stepsWrap = el("div", "j-steps");
-    j.steps.forEach((st) => {
-      const cap = el("div", `j-step ${st.state}`);
-      const badge = el("span", "j-step-num", st.state === "done" ? "✓" : `${st.step}/${j.total}`);
-      const body = el("div", "j-step-body");
-      body.append(
-        el("b", "", st.label),
-        el("span", `j-actor ${st.actor_kind}`, st.actor),
-      );
-      const stLbl = el("span", `j-st-tag ${st.state}`, st.state === "done" ? "완료" : st.state === "active" ? "진행 중" : "대기");
-      cap.append(badge, body, stLbl);
-      stepsWrap.appendChild(cap);
-    });
-
-    card.append(head, status, track, stepsWrap);
-    if (!j.is_done) {
-      const adv = el("button", "j-adv-btn", "🧪 은행 심사 다음 단계 반영 (시연)");
-      adv.type = "button";
-      adv.onclick = () => advanceJourneyDemo(j.id);
-      card.appendChild(adv);
+    head.appendChild(el("div", "j-title", `${j.icon} ${j.title}`));
+    const right = el("div", "j-head-right");
+    if (j.draft && !j.is_done) {
+      right.appendChild(el("span", "j-draft-pill", `💾 ${j.draft.filled}/${j.draft.total}칸 저장`));
     }
+    right.appendChild(el("span", `j-frac${j.is_done ? " done" : inBank ? " bank" : ""}`, `${j.completed} / ${j.total} 단계`));
+    head.appendChild(right);
+    head.onclick = () => openJourneySheet(j, focusIdx);
+
+    const status = el("div", `j-status ${j.current_actor_kind || "ai"}`, `${j.bank_stage} · ${j.status_text}`);
+    status.onclick = () => openJourneySheet(j, focusIdx);
+
+    const stepper = buildStepperNodes(j, (idx) => openJourneySheet(j, idx));
+
+    const foot = el("div", "j-card-foot");
+    foot.appendChild(el("span", "j-tap-hint", "각 동그라미를 누르면 상세 팝업이 열려요"));
+    if (!j.is_done) {
+      const adv = el("button", "j-adv-btn", "🧪 다음 단계 (시연)");
+      adv.type = "button";
+      adv.onclick = (e) => { e.stopPropagation(); advanceJourneyDemo(j.id); };
+      foot.appendChild(adv);
+    }
+
+    card.append(head, status, stepper, foot);
     box.appendChild(card);
   });
 }
 
+function openJourneySheet(journey, focusIdx = 0) {
+  const sheet = $("#journey-sheet");
+  if (!sheet || !journey) return;
+  let curIdx = Math.max(0, Math.min(journey.steps.length - 1, focusIdx));
+
+  const renderDetail = () => {
+    const st = journey.steps[curIdx];
+    const zoneMap = {
+      ai: "🤖 AI 메이트 구간 (iM your mate)",
+      public: "🏛️ 공공기관 공식 검증 구간",
+      bank: "🏦 iM뱅크 내부 심사 · 실행 구간",
+    };
+    const stMap = { done: "완료", active: "진행 중", draft: "중간 저장됨", pending: "대기" };
+
+    const zoneEl = $("#jd-zone");
+    zoneEl.className = `jd-zone ${st.actor_kind}`;
+    zoneEl.textContent = zoneMap[st.actor_kind] || st.actor;
+    $("#jd-frac").className = `j-frac${journey.is_done ? " done" : st.actor_kind === "bank" ? " bank" : ""}`;
+    $("#jd-frac").textContent = `${st.step} / ${journey.total} 단계`;
+    $("#jd-title").textContent = `${journey.icon} ${journey.title}`;
+
+    const miniBox = $("#jd-mini-stepper");
+    miniBox.replaceWith(buildStepperNodes(journey, (idx) => { curIdx = idx; renderDetail(); }, curIdx));
+    const newMini = sheet.querySelector(".j-stepper");
+    newMini.id = "jd-mini-stepper";
+    newMini.classList.add("compact");
+
+    const card = $("#jd-card");
+    card.className = `jd-card ${st.actor_kind}`;
+    $("#jd-step-title").textContent = `${st.step}단계 · ${st.label}`;
+    const stTag = $("#jd-step-state");
+    stTag.className = `j-st-tag ${st.state}`;
+    stTag.textContent = st.has_draft ? `💾 ${st.draft_summary}` : (stMap[st.state] || st.state);
+    $("#jd-meta").textContent = `담당: ${st.actor}  ·  예상 소요: ${st.eta || "즉시"}`;
+    $("#jd-desc").textContent = st.detail || "";
+
+    const chk = $("#jd-checks");
+    chk.innerHTML = "";
+    (st.checks || []).forEach((c) => chk.appendChild(el("li", "", c)));
+
+    const dBox = $("#jd-draft-box");
+    const showDraft = journey.draft && (st.has_draft || (st.tool && st.tool === journey.draft.tool));
+    if (showDraft) {
+      dBox.classList.remove("hidden");
+      dBox.innerHTML = "";
+      dBox.appendChild(el("b", "", `💾 중간 저장된 입력 초안 (${journey.draft.filled}/${journey.draft.total}칸 · ${journey.draft.updated_at || "방금"})`));
+      const chips = el("div", "jd-draft-items");
+      const entries = Object.entries(journey.draft.values || {});
+      if (entries.length) {
+        entries.forEach(([k, v]) => chips.appendChild(el("span", "jd-draft-chip", `${k}: ${v}`)));
+      } else {
+        chips.appendChild(el("span", "jd-draft-chip", "아직 입력 전 · 바로 이어서 채울 수 있어요"));
+      }
+      dBox.appendChild(chips);
+    } else {
+      dBox.classList.add("hidden");
+    }
+
+    const act = $("#jd-actions");
+    act.innerHTML = "";
+    if (st.tool) {
+      const pfBtn = el("button", "btn primary", st.has_draft ? "📝 중간 저장 이어서 작성하기" : "📝 이 단계 사전 입력(Pre-fill) 열기");
+      pfBtn.type = "button";
+      pfBtn.onclick = () => {
+        sheet.classList.add("hidden");
+        openPrefillDirect(st.tool);
+      };
+      act.appendChild(pfBtn);
+    }
+    if (!journey.is_done) {
+      const advBtn = el("button", "btn ghost", "🧪 다음 심사 단계 반영 (발표·시연용)");
+      advBtn.type = "button";
+      advBtn.onclick = async () => {
+        const updated = await advanceJourneyDemo(journey.id);
+        const refreshed = updated?.find((x) => x.id === journey.id);
+        if (refreshed) {
+          journey = refreshed;
+          curIdx = Math.min(journey.completed, journey.steps.length - 1);
+          renderDetail();
+        }
+      };
+      act.appendChild(advBtn);
+    }
+    const closeBtn = el("button", "btn ghost", "닫기");
+    closeBtn.type = "button";
+    closeBtn.onclick = () => sheet.classList.add("hidden");
+    act.appendChild(closeBtn);
+  };
+
+  renderDetail();
+  sheet.classList.remove("hidden");
+}
+
 async function advanceJourneyDemo(journeyId) {
-  if (!S.session) return;
+  if (!S.session) return null;
   const res = await fetch(`/api/sessions/${S.session}/journeys/${journeyId}/advance`, { method: "POST" });
-  if (!res.ok) return;
+  if (!res.ok) return null;
   const d = await res.json();
   renderJourneys(d.journeys || []);
-  toast("🏦 은행 심사 단계가 업데이트됐어요 (시연)");
+  toast("🏦 금융 과업 단계가 업데이트됐어요 (시연)");
+  return d.journeys || [];
 }
 
 function renderBoard(checklist) {

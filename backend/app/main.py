@@ -23,7 +23,11 @@ from .gateway.quota import (
     PREFILL_CONFIRM_LABEL, PREFILL_CONFIRM_TOKENS, can_chat, quota_left, quota_limit, today_kst,
 )
 from .journeys import (
-    JOURNEYS_BY_ID, serialize_journeys, track_journey_from_prefill_confirm, track_journey_from_subscription,
+    JOURNEYS_BY_ID,
+    serialize_journeys,
+    track_journey_from_prefill_confirm,
+    track_journey_from_prefill_draft,
+    track_journey_from_subscription,
 )
 from .llm.base import TurnGenerator
 from .llm.demo import DemoGenerator
@@ -114,7 +118,7 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
                            active_character=state.active_character,  # type: ignore[arg-type]
                            return_stack=list(state.return_stack), checklist=state.checklist,
                            completed_checklist=list(state.completed_checklist),
-                           journeys=serialize_journeys(state.journeys),
+                           journeys=serialize_journeys(state.journeys, state.prefill_drafts),
                            memory_notes=list(state.memory_notes),
                            memory_limit=effective_memory_limit(settings.memory_max_notes, state.chemi),
                            chemi=state.chemi,
@@ -261,7 +265,7 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
         cur = state.journeys.get(journey_id, 0)
         state.journeys[journey_id] = min(len(j.steps), cur + 1)
         store.save(state)
-        return {"journeys": serialize_journeys(state.journeys)}
+        return {"journeys": serialize_journeys(state.journeys, state.prefill_drafts)}
 
     @app.get("/api/sessions/{session_id}/memory", response_model=list[MemoryNote])
     async def list_memory(session_id: str) -> list[MemoryNote]:
@@ -312,7 +316,45 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
         payload = build_prefill(tool_name, memory_notes=state.memory_notes)
         if payload is None:
             raise HTTPException(status_code=404, detail="지원하지 않는 사전 입력 도구")
+        saved_draft = state.prefill_drafts.get(tool_name)
+        if saved_draft and isinstance(saved_draft.get("values"), dict):
+            vals = saved_draft["values"]
+            for f in payload.fields:
+                v = str(vals.get(f.label, "")).strip()
+                if v and v != f.value:
+                    f.value = v
+                    f.source = "memory_note"
+                    f.source_label = "중간 저장 복원"
         return payload
+
+    @app.post("/api/sessions/{session_id}/prefill/draft")
+    async def save_prefill_draft(session_id: str, body: dict[str, Any] = Body(default_factory=dict)) -> dict:
+        """사전 입력 시트를 닫을 때 현재까지 입력한 항목과 과업 단계를 중간 저장한다."""
+        state = must_get(session_id)
+        tool_name = str(body.get("tool", "")).strip()
+        if not tool_name:
+            raise HTTPException(status_code=400, detail="tool 이름이 필요해요")
+        raw_vals = body.get("values") or {}
+        values = {str(k): str(v).strip() for k, v in raw_vals.items() if str(v).strip()}
+        total = int(body.get("total", len(raw_vals) or 0))
+        filled = int(body.get("filled", len(values)))
+        draft = {
+            "tool": tool_name,
+            "title": str(body.get("title", "")).strip() or tool_name,
+            "values": values,
+            "filled": filled,
+            "total": total,
+            "updated_at": str(body.get("updated_at", "")).strip(),
+        }
+        state.prefill_drafts[tool_name] = draft
+        journey_id = track_journey_from_prefill_draft(state.journeys, tool_name)
+        store.save(state)
+        return {
+            "saved": True,
+            "journey_id": journey_id,
+            "draft": draft,
+            "journeys": serialize_journeys(state.journeys, state.prefill_drafts),
+        }
 
     @app.post("/api/sessions/{session_id}/prefill/confirm")
     async def confirm_prefill(session_id: str, body: dict[str, Any] = Body(default_factory=dict)) -> dict:
@@ -327,6 +369,7 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
         state.daily_tokens_used += PREFILL_CONFIRM_TOKENS
         tool_name = str(body.get("tool", "")).strip()
         if tool_name:
+            state.prefill_drafts.pop(tool_name, None)
             track_journey_from_prefill_confirm(state.journeys, tool_name)
         store.save(state)
         after_left = quota_left(state, settings, today=today)
@@ -336,7 +379,7 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
             "token_cost": PREFILL_CONFIRM_TOKENS,
             "token_label": PREFILL_CONFIRM_LABEL,
             "task_grace": bool(after_left == 0 and (before_left == 0 or state.mode == "specialist")),
-            "journeys": serialize_journeys(state.journeys),
+            "journeys": serialize_journeys(state.journeys, state.prefill_drafts),
         }
 
     # ---------- 메이트 꾸미기 상점 & iM뱅크 일상 거래 우대 (비금전 목업) ----------

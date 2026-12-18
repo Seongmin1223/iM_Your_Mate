@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>iM your mate · 데모</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
-  <link rel="stylesheet" href="/styles.css?v=8">
+  <link rel="stylesheet" href="/styles.css?v=9">
 </head>
 <body>
   <div class="phone" id="phone">
@@ -277,7 +277,12 @@
                 <h2>진행 중 과업 보드</h2>
                 <span id="journey-count" class="cap-badge">진행 0건</span>
               </div>
-              <p class="mem-sub">AI 사전 준비부터 공공 검증·은행 공식 심사까지 전체 몇 단계 중 어디인지 자동 추적해요.</p>
+              <p class="mem-sub">단계를 탭하면 상세 현황을 볼 수 있어요. 작성 중 닫은 초안은 자동 중간 저장돼요.</p>
+              <div class="j-legend">
+                <span><i class="lg-dot ai"></i>AI 메이트 준비</span>
+                <span><i class="lg-dot public"></i>공공 검증</span>
+                <span><i class="lg-dot bank"></i>은행 내부 심사</span>
+              </div>
               <div id="journey-list" class="journey-list"></div>
             </div>
             <div class="panel flat">
@@ -288,13 +293,6 @@
               <p class="mem-sub">대화 원문은 빼고 핵심 특징만 요약해요. 민감정보는 자동 차단돼요.</p>
               <ul id="memory-list" class="memory-list"><li class="empty">아직 기억해 둔 특징이 없어요</li></ul>
               <button class="mem-clear-row hidden" id="memory-clear">기억 노트 전체 비우기</button>
-            </div>
-            <div class="panel flat" id="memo-panel">
-              <div class="panel-head">
-                <h2>메이트 상담 참고 메모</h2>
-                <span id="board-progress" class="cap-badge">0건</span>
-              </div>
-              <ul id="board-list" class="board-list"><li class="empty">상담 중 짚어 준 점검 메모가 여기에 모여요</li></ul>
             </div>
           </div>
         </div>
@@ -427,14 +425,37 @@
           <span id="prefill-consent-text">위 입력 내용을 직접 확인했고, 공식 확인 단계로 진행할게요.</span>
         </label>
         <div class="btns prefill-actions">
-          <button class="btn ghost" data-close="prefill-sheet">닫기</button>
+          <button class="btn ghost" id="prefill-close">닫기 (중간 저장)</button>
           <button class="btn primary" id="prefill-confirm" disabled>본인 확인 후 실행 (데모)</button>
         </div>
       </div>
     </div>
 
+    <!-- 금융 과업 단계 상세 팝업 -->
+    <div id="journey-sheet" class="sheet-backdrop hidden">
+      <div class="sheet tall j-detail-sheet" role="dialog" aria-label="과업 단계 상세 정보">
+        <div class="pf-top-row">
+          <span id="jd-zone" class="jd-zone ai">🤖 AI 메이트 구간</span>
+          <span id="jd-frac" class="j-frac">1 / 5 단계</span>
+        </div>
+        <div class="sheet-title" id="jd-title">전세자금 준비</div>
+        <div id="jd-mini-stepper" class="j-stepper compact"></div>
+        <div id="jd-card" class="jd-card">
+          <div class="jd-card-head">
+            <b id="jd-step-title"></b>
+            <span id="jd-step-state" class="j-st-tag active">진행 중</span>
+          </div>
+          <div id="jd-meta" class="jd-meta"></div>
+          <p id="jd-desc" class="jd-desc"></p>
+          <ul id="jd-checks" class="jd-checks"></ul>
+          <div id="jd-draft-box" class="jd-draft-box hidden"></div>
+        </div>
+        <div id="jd-actions" class="jd-actions"></div>
+      </div>
+    </div>
+
     <div id="toast" class="toast hidden"></div>
   </div>
-  <script src="/app.js?v=8"></script>
+  <script src="/app.js?v=9"></script>
 </body>
 </html>

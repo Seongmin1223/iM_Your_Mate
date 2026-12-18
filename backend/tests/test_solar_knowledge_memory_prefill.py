@@ -687,7 +687,7 @@ def test_checklist_toggle_tracks_progress_n_of_N(client):
 
 
 def test_financial_journey_pipeline_tracks_ai_public_and_bank_stages(client):
-    # 1) 똑디 전세 상담 → 전세자금 준비 1/4 단계 자동 생성 (현재 2단계: 공공검증 진행 중)
+    # 1) 똑디 전세 상담 → 전세자금 준비 1/5 단계 자동 생성 (현재 2단계: 공공검증 진행 중)
     r1 = client.post("/api/chat", json={
         "daily_mate": "dandi",
         "target_character": "ttokdi",
@@ -695,26 +695,64 @@ def test_financial_journey_pipeline_tracks_ai_public_and_bank_stages(client):
     }).json()
     sid = r1["session_id"]
     j1 = {j["id"]: j for j in client.get(f"/api/sessions/{sid}").json()["journeys"]}
-    assert j1["jeonse"]["completed"] == 1 and j1["jeonse"]["total"] == 4
+    assert j1["jeonse"]["completed"] == 1 and j1["jeonse"]["total"] == 5
     assert j1["jeonse"]["steps"][0]["state"] == "done" and j1["jeonse"]["steps"][1]["state"] == "active"
+    assert j1["jeonse"]["steps"][3]["actor_kind"] == "bank" and j1["jeonse"]["steps"][4]["actor_kind"] == "bank"
+    assert j1["jeonse"]["steps"][3]["checks"]  # 상세 팝업용 내부 심사 항목 포함
 
-    # 2) iM꺽정 계약서 점검 → 전세자금 준비 2/4 (현재 3단계: 은행 원샷·전세대출 사전심사!)
+    # 2) iM꺽정 계약서 점검 → 전세자금 준비 2/5 (현재 3단계: AI 사전입력 초안 단계)
     client.post("/api/chat", json={
         "session_id": sid,
         "target_character": "kkeokjeong",
         "message": "임대차 계약서 체크리스트 확인해줘",
     })
     j2 = {j["id"]: j for j in client.get(f"/api/sessions/{sid}").json()["journeys"]}
-    assert j2["jeonse"]["completed"] == 2 and j2["jeonse"]["steps"][2]["actor_kind"] == "bank"
+    assert j2["jeonse"]["completed"] == 2 and j2["jeonse"]["steps"][2]["actor_kind"] == "ai"
     assert "contract" in j2
 
-    # 3) 전세대출 Pre-fill 확인 → 3/4 단계 (현재 4단계: 은행 보증기관 본심사!)
+    # 3) 전세대출 Pre-fill 확인 → 3/5 단계 (현재 4단계: 은행 신용·서류 내부심사 진입!)
     pf_ok = client.post(f"/api/sessions/{sid}/prefill/confirm", json={"tool": "jeonse_loan_apply"}).json()
     j3 = {j["id"]: j for j in pf_ok["journeys"]}
     assert j3["jeonse"]["completed"] == 3 and j3["jeonse"]["steps"][3]["state"] == "active"
+    assert j3["jeonse"]["current_actor_kind"] == "bank"
 
-    # 4) 시연용 은행 심사 완료 반영 → 4/4 완료
-    adv = client.post(f"/api/sessions/{sid}/journeys/jeonse/advance").json()
-    j4 = {j["id"]: j for j in adv["journeys"]}
-    assert j4["jeonse"]["completed"] == 4 and j4["jeonse"]["is_done"] is True
+    # 4) 시연용 은행 내부심사 2단계 통과 → 5/5 완료
+    client.post(f"/api/sessions/{sid}/journeys/jeonse/advance")
+    adv2 = client.post(f"/api/sessions/{sid}/journeys/jeonse/advance").json()
+    j5 = {j["id"]: j for j in adv2["journeys"]}
+    assert j5["jeonse"]["completed"] == 5 and j5["jeonse"]["is_done"] is True
+
+
+def test_prefill_draft_save_restore_and_clear_on_confirm(client):
+    sid = client.post("/api/chat", json={"daily_mate": "dandi", "message": "안녕!"}).json()["session_id"]
+
+    # 1) 전세대출 Pre-fill 작성 중 닫기 → 중간 저장(draft) 및 과업 보드 자동 반영
+    saved = client.post(f"/api/sessions/{sid}/prefill/draft", json={
+        "tool": "jeonse_loan_apply",
+        "title": "iM 무방문전세대출 사전 입력 초안",
+        "values": {"상품 경로 선택": "청년 버팀목", "임차 보증금": "2억 원"},
+        "filled": 2,
+        "total": 5,
+        "updated_at": "12:35",
+    }).json()
+    assert saved["saved"] is True and saved["journey_id"] == "jeonse"
+    j_map = {j["id"]: j for j in saved["journeys"]}
+    assert j_map["jeonse"]["draft"]["filled"] == 2
+    assert j_map["jeonse"]["steps"][2]["state"] == "draft"
+    assert j_map["jeonse"]["steps"][2]["has_draft"] is True
+
+    # 2) Pre-fill 다시 열기 → 중간 저장했던 값이 '중간 저장 복원'으로 그대로 복원됨
+    restored = client.get(f"/api/sessions/{sid}/prefill/jeonse_loan_apply").json()
+    fields = {f["label"]: f for f in restored["fields"]}
+    assert fields["상품 경로 선택"]["value"] == "청년 버팀목"
+    assert fields["상품 경로 선택"]["source_label"] == "중간 저장 복원"
+    assert fields["임차 보증금"]["value"] == "2억 원"
+
+    # 3) 최종 확인 제출 → 중간 저장 초안 삭제 & 은행 내부심사(4/5단계)로 자동 진입
+    confirmed = client.post(f"/api/sessions/{sid}/prefill/confirm", json={"tool": "jeonse_loan_apply"}).json()
+    j_after = {j["id"]: j for j in confirmed["journeys"]}
+    assert j_after["jeonse"]["draft"] is None
+    assert j_after["jeonse"]["completed"] == 3
+    assert j_after["jeonse"]["steps"][3]["actor_kind"] == "bank"
+    assert j_after["jeonse"]["steps"][3]["state"] == "active"
 
