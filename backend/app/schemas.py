@@ -6,24 +6,18 @@ LLM 은 자유 텍스트 대신 이 형태로만 답하고, 프론트는 필드�
 from __future__ import annotations
 
 from enum import Enum
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from .tools import load_tools
 
 CharacterId = Literal["woody", "dandi", "ttokdi", "kkeokjeong"]
 CHARACTER_IDS: tuple[str, ...] = ("dandi", "ttokdi", "woody", "kkeokjeong")
 
-ToolName = Literal[
-    "none",
-    "quick_transfer",      # 축의금 등 원탭 퀵이체 (금액·문구 채워서)
-    "moim_account",        # AI 모임통장 개설·초대 / 정산
-    "emergency_box_save",  # 참았음 저축 → 비상금박스
-    "balance_fill",        # 오픈뱅킹 타행 잔액 채우기
-    "set_goal",            # 목표 적금 설정
-    "oneshot_limit_check", # 원샷 한도조회 (A)
-    "fx_exchange",         # 비대면 외화 환전 (트리거 레이어)
-]
-CtaName = Literal["none", "oneshot", "legal_aid", "report_112"]
+# 실행 카드·공식 이관 버튼 이름은 tools/registry.yaml 에서만 정의한다
+ToolName = str
+CtaName = str
 ChatMode = Literal["daily", "specialist"]
 
 
@@ -49,8 +43,16 @@ class ToolCall(BaseModel):
     # 전금법·'Agent 2단계 승인': 자금 이동·개설은 항상 본인 확인 후 실행
     requires_confirmation: bool = True
 
+    @field_validator("name")
+    @classmethod
+    def _known_tool(cls, v: str) -> str:
+        if v != "none" and v not in load_tools().tools:
+            raise ValueError(f"tools/registry.yaml 에 없는 실행 카드: {v}")
+        return v
+
 
 class MateTurn(BaseModel):
+    """생성기(LLM·목업)가 돌려주는 한 턴. 카드는 아직 '후보'이고, 화면에 뭘 붙일지는 카드 정책이 정한다."""
     action_narration: str = ""
     sticker_id: str
     reply_bubbles: list[str] = Field(min_length=1, max_length=2)
@@ -59,8 +61,41 @@ class MateTurn(BaseModel):
     checklist_add: str | None = None
     chemi_delta: int = Field(0, ge=-2, le=3)
     handoff_cta: CtaName = "none"
-    # 트리거 레이어: 이 턴에 붙는 알림 구독 제안 (LLM 이 아니라 엔진이 붙인다)
-    subscription_offer: SubscriptionOffer | None = None
+
+    @field_validator("handoff_cta")
+    @classmethod
+    def _known_link(cls, v: str) -> str:
+        if v != "none" and v not in load_tools().links:
+            raise ValueError(f"tools/registry.yaml 에 없는 이관 버튼: {v}")
+        return v
+
+
+class TurnView(BaseModel):
+    """화면에 보내는 말풍선 부분. 버튼·카드는 ChatResponse.cards 로 따로 간다."""
+    action_narration: str = ""
+    sticker_id: str
+    reply_bubbles: list[str]
+    suggested_replies: list[str] = Field(default_factory=list)
+    checklist_add: str | None = None
+    chemi_delta: int = 0
+
+
+# ---------- 비교표 카드 (확률적 AI 와 결정론적 계산의 분리) ----------
+
+class ComparisonRow(BaseModel):
+    label: str
+    values: list[str]       # columns 순서와 같은 길이
+
+
+class Comparison(BaseModel):
+    kind: str               # savings_vs_loan / moim_rate / jeonse_options
+    title: str
+    columns: list[str]      # 선택지 (추천 표시 없이 나란히 둔다. 고르는 건 사용자)
+    rows: list[ComparisonRow]
+    facts: list[str]        # 말풍선으로 옮길 계산 결과 문장 (LLM 은 이 숫자만 쓴다)
+    ask: str                # 선택을 사용자에게 돌려주는 한마디
+    notices: list[str] = Field(default_factory=list)   # 금소법 고지 (세전, 우대 구간, 심사 확정 등)
+    basis: str = ""         # 근거 (기준표 기준일·계산 방식)
 
 
 # ---------- 트리거 레이어 (대화 내 구독 → 결정 순간 → 1탭 행동) ----------
@@ -157,6 +192,40 @@ class HandoffOffer(BaseModel):
     urgent: bool = False    # D 영역 위험 신호 (서명·클릭 직전)
 
 
+# ---------- 말풍선 아래 카드 (한 곳에서 정책으로 골라 붙인다: orchestration/cards.py) ----------
+
+class ToolCard(BaseModel):
+    type: Literal["tool"] = "tool"
+    tool: str
+    label: str
+    summary: str
+    requires_auth: bool = True      # 항상 본인 확인 후 실행
+
+
+class LinkCard(BaseModel):
+    type: Literal["link"] = "link"
+    id: str
+    tag: str
+    text: str
+    button: str
+    urgent: bool = False
+
+
+class OfferCard(HandoffOffer):
+    type: Literal["offer"] = "offer"
+
+
+class SubscriptionCard(SubscriptionOffer):
+    type: Literal["subscription"] = "subscription"
+
+
+class ComparisonCard(Comparison):
+    type: Literal["comparison"] = "comparison"
+
+
+Card = Annotated[ToolCard | LinkCard | OfferCard | SubscriptionCard | ComparisonCard, Field(discriminator="type")]
+
+
 class HandoffEvent(BaseModel):
     from_character: CharacterId
     to_character: CharacterId
@@ -170,8 +239,8 @@ class ChatResponse(BaseModel):
     active_character: CharacterId
     daily_mate: CharacterId
     handoff: HandoffEvent | None = None
-    turn: MateTurn
-    offer: HandoffOffer | None = None
+    turn: TurnView
+    cards: list[Card] = Field(default_factory=list)   # 위에서부터 순서대로 그린다
     return_to: CharacterId | None = None   # 바톤터치 복귀 대상 (A→D→A)
     route: RouteDecision
     guardrail_notes: list[str] = Field(default_factory=list)

@@ -1,0 +1,59 @@
+# iM your mate 팀 공통 상품 기준표 (04-3 시나리오별 실물 상품·대안·규제 기준표)
+# 대사·프로토타입·발표 숫자는 모두 이 파일 하나에서 나온다.
+# ※ 금리·한도는 공개 공시 기준 예시치이며 변동될 수 있다.
+basis_date: "2026.12.14"
+basis_note: "금리·한도는 공시 기준 예시치(2026.12.14)라 실제와 다를 수 있어요"
+
+savings:
+  seven:
+    name: 세븐적금
+    term_months: 7
+    rate: 4.50            # 최고 연 % (우대 포함, 가정)
+    cancel_rate: 0.40     # 중도해지 시 적용 이율 연 % (초반 경과분 기본금리 10% 수준)
+    monthly_max: 300000
+
+deposit_loan:
+  name: iM 예적금담보대출
+  ltv: 0.95               # 예적금 잔액의 95% 한도
+  spread_app: 1.0         # 앱 신청 시 약정금리 + 1.0%p
+  spread_branch: 1.2      # 창구 신청 시 + 1.2%p
+  prepay_fee: 0
+
+tax_rate: 15.4            # 이자소득세 (세전 계산에 별도 고지)
+
+moim:
+  name: iM 모임통장
+  base_rate: 0.01
+  balance_bonus: 1.00
+  balance_min: 1000000
+  balance_max: 5000000
+  member_bonus: 0.20
+  member_bonus_max_count: 5
+  max_members: 100
+
+jeonse:
+  options:
+    - name: 청년전용 버팀목 (기금)
+      rate: 정책금리, 가장 낮은 편
+      process: 기금e든든 신청 → 영업점 방문
+      limit: 기금 공고 기준 확인
+      who: 나이·소득·자산 요건 충족 시
+    - name: iM 무방문전세 (HF)
+      rate: 은행 금리
+      process: 앱에서 끝 (비대면)
+      limit: 보증금 80~90% 이내, 최대 2.2억 원
+      who: 주택금융공사 보증 요건
+    - name: iM 무방문전세 (SGI)
+      rate: 은행 금리
+      process: 앱에서 끝 (비대면)
+      limit: 아파트 등 최대 5억 원
+      who: 서울보증 보증 요건
+  extras:
+    - "소액 부족분은 원샷대출·쓰담쓰담 간편대출(최대 300만 원)도 있어요"
+    - "지자체 협약이 있으면 청년 임차보증금 이자지원(대구 등 연 최대 3.5%p)을 받을 수 있어요"
+
+# 어떤 의도(signals/intents.yaml)에서 어떤 비교표를 띄울지. owner 가 있으면 그 캐릭터만 띄운다.
+comparisons:
+  savings_vs_loan: { intent: savings_cancel, owner: woody }
+  jeonse_options:  { intent: jeonse_fund, owner: ttokdi }
+  moim_rate:       { intent: moim_account_choice }

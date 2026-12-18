@@ -5,19 +5,17 @@
 const $ = (sel) => document.querySelector(sel);
 const AVATAR = (id) => `/assets/avatars/${id}.jpg`;
 const STICKER = (id) => `/assets/stickers/${id}.jpg`;
-const CTA = {
-  oneshot: { tag: "공식 이관", text: "실제 한도·금리는 은행 공식 심사 엔진에서 확인해요.", btn: "원샷 한도조회 열기" },
-  legal_aid: { tag: "공공 안내", text: "계약 효력 판단은 법률 전문가 영역이에요.", btn: "대한법률구조공단 132 안내" },
-  report_112: { tag: "긴급", text: "피해가 의심되면 지금 바로 신고·지급정지부터!", btn: "112 · 1332 연결", urgent: true },
-};
-const TOOL = {
-  quick_transfer: "원탭 퀵이체", moim_account: "AI 모임통장", emergency_box_save: "비상금박스 저축",
-  balance_fill: "잔액 채우기", set_goal: "목표 적금 설정", oneshot_limit_check: "원샷 한도조회",
-  fx_exchange: "외화 환전",
-};
 
 const S = { chars: {}, order: [], session: null, daily: null, active: null, mode: "daily", busy: false, engine: "",
             afterStart: null, notifs: [], subs: [], events: [] };
+// 카드 종류 → 그리는 함수 (서버 schemas.Card 의 type 과 1:1)
+const CARD = {
+  tool: toolCard,
+  link: linkCard,
+  offer: offerCard,
+  subscription: subscriptionCard,
+  comparison: comparisonCard,
+};
 const ACTION_LABEL = { proceed: "바로 진행", later: "나중에", stop: "그만 알려줘" };
 
 // 캐릭터 이미지 다양화: 상황별로 다른 스티커(전신 일러스트)를 쓴다
@@ -379,10 +377,8 @@ function renderTurn(r) {
     sticker = PIC.enter[id];
   }
   const col = mateMessage(r.active_character, t.action_narration, t.reply_bubbles, sticker);
-  if (t.tool_call) col.appendChild(toolCard(t.tool_call));
-  if (t.handoff_cta && t.handoff_cta !== "none") col.appendChild(ctaCard(t.handoff_cta));
-  if (r.offer) col.appendChild(offerCard(r.offer));
-  if (t.subscription_offer) col.appendChild(subscriptionCard(t.subscription_offer));
+  // 카드는 서버의 카드 정책(orchestration/cards.py)이 고른 순서 그대로 그린다
+  (r.cards || []).forEach((c) => { const render = CARD[c.type]; if (render) col.appendChild(render(c)); });
   if (t.checklist_add) system(`📝 과업 보드에 추가: ${t.checklist_add}`);
   if (r.notification) refreshTriggers();
 
@@ -400,7 +396,8 @@ function renderTurn(r) {
     const back = S.chars[r.return_to];
     chips.push({ label: `↩ ${back.name}한테 돌아가기`, payload: { target_character: r.return_to }, cls: "return" });
   }
-  if (!r.offer) t.suggested_replies.forEach((s) => chips.push({ label: s, payload: { message: s } }));
+  const offering = (r.cards || []).some((c) => c.type === "offer");
+  if (!offering) t.suggested_replies.forEach((s) => chips.push({ label: s, payload: { message: s } }));
   setChips(chips);
 }
 
@@ -456,9 +453,35 @@ function offerCard(o) {
   return card;
 }
 
+// 비교표: 숫자는 LLM 이 아니라 계산 엔진(상품 기준표)이 만든다. 추천 표시 없이 나란히 보여주고 고르는 건 사용자
+function comparisonCard(c) {
+  const card = el("div", "card compare");
+  card.appendChild(el("div", "tag", `🧮 ${c.title}`));
+  const opts = el("div", "cmp-opts");
+  c.columns.forEach((name, i) => {
+    const box = el("div", "cmp-opt");
+    box.appendChild(el("b", "", name));
+    const dl = el("dl");
+    c.rows.forEach((row) => {
+      dl.appendChild(el("dt", "", row.label));
+      dl.appendChild(el("dd", "", row.values[i] ?? "-"));
+    });
+    box.appendChild(dl);
+    opts.appendChild(box);
+  });
+  card.appendChild(opts);
+  if (c.notices?.length) {
+    const ul = el("ul", "cmp-notes");
+    c.notices.forEach((n) => ul.appendChild(el("li", "", n)));
+    card.appendChild(ul);
+  }
+  card.appendChild(el("div", "cmp-basis", `계산 엔진 결과 · ${c.basis}`));
+  return card;
+}
+
 function toolCard(tool) {
   const card = el("div", "card");
-  card.appendChild(el("div", "tag", `🔒 ${TOOL[tool.name] || tool.name} · 본인 확인 후 실행`));
+  card.appendChild(el("div", "tag", `🔒 ${tool.label}${tool.requires_auth ? " · 본인 확인 후 실행" : ""}`));
   card.appendChild(el("div", "", tool.summary));
   const btns = el("div", "btns");
   const ok = el("button", "btn primary", "확인하고 실행");
@@ -470,12 +493,11 @@ function toolCard(tool) {
   return card;
 }
 
-function ctaCard(name) {
-  const c = CTA[name];
+function linkCard(c) {
   const card = el("div", `card${c.urgent ? " urgent" : ""}`);
   card.appendChild(el("div", "tag", c.tag));
   card.appendChild(el("div", "", c.text));
-  const btn = el("button", `btn primary${c.urgent ? " urgent" : ""}`, c.btn);
+  const btn = el("button", `btn primary${c.urgent ? " urgent" : ""}`, c.button);
   btn.onclick = () => system("시연용 화면이에요. 실제 앱에선 공식 화면으로 이동해요.");
   card.appendChild(btn);
   return card;
@@ -738,3 +760,4 @@ function josa(word) {
   const code = word.charCodeAt(word.length - 1) - 0xac00;
   return code >= 0 && code <= 11171 && code % 28 ? "이" : "가";
 }
+

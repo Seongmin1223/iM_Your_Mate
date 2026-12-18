@@ -1,6 +1,7 @@
 """세션 유지: 서버를 재시작해도 대화·제안·복귀 상태가 이어지는지."""
 from fastapi.testclient import TestClient
 
+from tests.helpers import card, kinds, link
 from app.config import Settings
 from app.llm.demo import DemoGenerator
 from app.main import create_app
@@ -53,7 +54,7 @@ def test_conversation_survives_server_restart(tmp_path):
     first = boot(db)
     body = post(first, message="다음 달 오사카 3박 4일 얼마 들까?", daily_mate="kkeokjeong")
     sid = body["session_id"]
-    assert body["offer"]["to_character"] == "dandi"
+    assert card(body, "offer")["to_character"] == "dandi"
 
     second = boot(db)                                   # 서버 재시작
     accepted = post(second, session_id=sid, accept_offer=True)
@@ -86,7 +87,7 @@ def test_reset_context_keeps_screen_history_but_cuts_llm_context(tmp_path):
     sid = post(client, target_character="kkeokjeong", daily_mate="woody")["session_id"]
     post(client, session_id=sid, message="자취방 계약서 괜찮나?")             # 과업 보드에 항목 추가
     offered = post(client, session_id=sid, message="다음 달 오사카 3박 4일 얼마 들까?")
-    assert offered["offer"]                                                    # 제안 대기 중
+    assert card(offered, "offer")                                                    # 제안 대기 중
 
     view = client.post(f"/api/sessions/{sid}/reset-context").json()
     assert view["mode"] == "daily" and view["active_character"] == "woody"

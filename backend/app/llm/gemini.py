@@ -8,13 +8,14 @@ import asyncio
 import json
 import logging
 import time
-from typing import Any, get_args
+from typing import Any
 
 import httpx
 
 from ..characters.registry import Character
 from ..orchestration.prompts import CLASSIFY_PROMPT, build_bridge_prompt, build_history, build_system_prompt
-from ..schemas import BridgeLine, Domain, MateTurn, ToolName
+from ..schemas import BridgeLine, Domain, MateTurn
+from ..tools import load_tools
 from ..schemas import SPECIALIST_DOMAINS
 from .base import TurnContext
 
@@ -34,14 +35,14 @@ def turn_schema(stickers: list[str]) -> dict[str, Any]:
             "tool_call": {
                 "type": "OBJECT",
                 "properties": {
-                    "name": {"type": "STRING", "enum": list(get_args(ToolName))},
+                    "name": {"type": "STRING", "enum": ["none", *load_tools().llm_tool_ids()]},
                     "summary": {"type": "STRING"},
                 },
                 "required": ["name"],
             },
             "checklist_add": {"type": "STRING", "nullable": True},
             "chemi_delta": {"type": "INTEGER"},
-            "handoff_cta": {"type": "STRING", "enum": ["none", "oneshot", "legal_aid", "report_112"]},
+            "handoff_cta": {"type": "STRING", "enum": ["none", *load_tools().links]},
         },
         "required": ["action_narration", "sticker_id", "reply_bubbles", "suggested_replies",
                      "chemi_delta", "handoff_cta"],
@@ -158,8 +159,10 @@ class GeminiGenerator:
         raw = await self._call(build_system_prompt(ctx), build_history(ctx),
                                turn_schema(list(c.stickers)), c.temperature, thinking=thinking_for(ctx))
         tc = raw.get("tool_call")
-        if not tc or tc.get("name") in (None, "none"):
-            raw["tool_call"] = None
+        if not tc or tc.get("name") not in load_tools().llm_tool_ids():
+            raw["tool_call"] = None   # 없음·모르는 이름은 버튼 없이
+        if raw.get("handoff_cta") not in load_tools().links:
+            raw["handoff_cta"] = "none"
         raw["reply_bubbles"] = [b for b in raw.get("reply_bubbles", []) if b.strip()][:2] or ["..."]
         raw["suggested_replies"] = raw.get("suggested_replies", [])[:3]
         raw["chemi_delta"] = max(-2, min(3, int(raw.get("chemi_delta", 0))))

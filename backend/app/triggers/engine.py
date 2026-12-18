@@ -18,7 +18,9 @@ import yaml
 
 from ..characters.registry import Character, CharacterRegistry
 from ..schemas import MateTurn, Notification, Subscription, SubscriptionOffer, ToolCall, TriggerEvent
-from ..session import Message, SessionState
+from ..session import SessionState
+from ..signals import Signals
+from ..signals.extract import intent_ids
 
 CATALOG_PATH = Path(__file__).parent / "catalog.yaml"
 
@@ -38,8 +40,7 @@ class Kind:
     title: str
     category: str
     tone: str
-    detect_any: tuple[str, ...]
-    detect_all: tuple[tuple[str, ...], ...]
+    intent: str             # 이 의도가 잡힌 대화에서 구독을 제안한다 (signals/intents.yaml)
     offer: dict[str, str]
     event_id: str
     event_label: str
@@ -52,12 +53,6 @@ class Kind:
     def voice(self, table: dict[str, str], character_id: str) -> str:
         return table.get(character_id) or table["default"]
 
-    def matches(self, text: str) -> bool:
-        t = text.lower()
-        if self.detect_any and any(k in t for k in self.detect_any):
-            return True
-        return bool(self.detect_all) and all(any(k in t for k in group) for group in self.detect_all)
-
 
 @lru_cache(maxsize=1)
 def load_catalog() -> tuple[dict[str, Kind], dict[str, dict[str, str]]]:
@@ -66,11 +61,10 @@ def load_catalog() -> tuple[dict[str, Kind], dict[str, dict[str, str]]]:
     for kid, k in raw["kinds"].items():
         if not k.get("action", {}).get("tool"):
             raise ValueError(f"{kid}: 1탭 후속 행동(action)이 없는 알림은 정의할 수 없음")
-        det = k.get("detect", {})
+        if k["intent"] not in intent_ids():
+            raise ValueError(f"{kid}: 정의되지 않은 의도 {k['intent']}")
         kinds[kid] = Kind(
-            id=kid, title=k["title"], category=k["category"], tone=k["tone"],
-            detect_any=tuple(det.get("any", [])),
-            detect_all=tuple(tuple(g) for g in det.get("all_of", [])),
+            id=kid, title=k["title"], category=k["category"], tone=k["tone"], intent=k["intent"],
             offer=k["offer"], event_id=k["event"]["id"], event_label=k["event"]["label"],
             event_slots={kk: str(v) for kk, v in k["event"].get("slots", {}).items()},
             push=k["push"], reveal=k["reveal"],
@@ -86,11 +80,11 @@ class TriggerEngine:
 
     # ---------- ① 대화 내 구독 ----------
 
-    def detect_offer(self, state: SessionState, text: str, character: Character) -> SubscriptionOffer | None:
+    def detect_offer(self, state: SessionState, signals: Signals, character: Character) -> SubscriptionOffer | None:
         """이 대화에서 '때 되면 알려줄까?'를 제안할 구독이 있는지. 이미 구독·거절한 종류는 다시 묻지 않는다."""
         taken = {s.kind for s in state.subscriptions} | set(state.declined_kinds)
         for kind in self.kinds.values():
-            if kind.id in taken or not kind.matches(text):
+            if kind.id in taken or kind.intent not in signals.intents:
                 continue
             return SubscriptionOffer(kind=kind.id, title=kind.title,
                                      question=kind.voice(kind.offer, character.id),
@@ -107,7 +101,7 @@ class TriggerEngine:
         state.subscriptions.append(sub)
         state.pending_subscription = None
         reply = self._reply("accepted", offer.owner)
-        state.history.append(Message(role="mate", text=reply, character=offer.owner))
+        state.log("mate", reply, offer.owner)
         return sub, reply
 
     def decline(self, state: SessionState) -> None:
@@ -157,7 +151,7 @@ class TriggerEngine:
         state.active_character = n.owner
         state.mode = "daily" if n.owner == state.daily_mate else "specialist"
         state.pending_offer = None
-        state.history.append(Message(role="mate", text=n.text, character=n.owner))
+        state.log("mate", n.text, n.owner)
         return MateTurn(action_narration="", sticker_id=owner.default_sticker, reply_bubbles=[n.text])
 
     def handle_action(self, state: SessionState, nid: str, action: str) -> MateTurn:
@@ -183,7 +177,7 @@ class TriggerEngine:
             if sub:
                 self.unsubscribe(state, sub.id)
             turn = MateTurn(sticker_id=owner.default_sticker, reply_bubbles=[self._reply("stop", n.owner)])
-        state.history.append(Message(role="mate", text=" ".join(turn.reply_bubbles), character=n.owner))
+        state.log("mate", " ".join(turn.reply_bubbles), n.owner)
         return turn
 
     def _reply(self, key: str, character_id: str) -> str:

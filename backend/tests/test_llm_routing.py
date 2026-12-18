@@ -1,6 +1,7 @@
 """실제 LLM 연결 모드의 라우팅: 매 턴 LLM 판단 + 룰은 안전장치."""
 import pytest
 
+from tests.helpers import card, kinds, link
 from app.gateway.router import route, rule_route
 from app.schemas import Domain
 
@@ -114,7 +115,7 @@ def test_live_mode_uses_llm_routing_and_llm_bridge():
         return r.json()
 
     first = post(message="요즘 너무 많이 긁었어")          # 키워드 없음 → LLM 이 B 로 판단
-    assert first["route"]["source"] == "llm" and first["offer"]["to_character"] == "dandi"
+    assert first["route"]["source"] == "llm" and card(first, "offer")["to_character"] == "dandi"
     sid = first["session_id"]
 
     accepted = post(session_id=sid, accept_offer=True)

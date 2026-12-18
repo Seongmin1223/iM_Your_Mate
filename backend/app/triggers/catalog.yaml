@@ -1,5 +1,6 @@
 # 대화 맥락 연동형 캐릭터 트리거 레이어 — 1단계 카탈로그
 # 원칙: 1탭 후속 행동(action)이 없는 알림은 정의하지 않는다 (No Action, No Push)
+# 언제 제안할지는 intent(signals/intents.yaml)로 정한다.
 # 문구의 {slot} 은 상황 발생 시 값으로 치환된다. 캐릭터별 문구가 없으면 default 를 쓴다.
 
 kinds:
@@ -7,8 +8,7 @@ kinds:
     title: 엔화 100엔당 900원 이하 알림
     category: finance          # finance: 사전 심의 템플릿만 / daily: (2단계) LLM 생성 허용
     tone: good                 # good: 궁금증 유발 / risk: 핵심 수치 투명 공개
-    detect:
-      any: [환전, 엔화, 환율, 일본 여행, 오사카, 도쿄, 후쿠오카, 해외여행]
+    intent: fx_plan          # signals/intents.yaml 의 의도
     offer:
       default: 엔화가 100엔에 900원 밑으로 내려가면 알려줄까?
       dandi: 엔화 100엔에 900원 밑으로 떨어지면 내가 딱 찔러줄까?
@@ -26,10 +26,7 @@ kinds:
     title: 월세 출금 전날 잔액 점검
     category: finance
     tone: risk
-    detect:
-      all_of:
-        - [월세, 고정비, 자동이체, 카드값, 관리비]
-        - [잔액, 통장, 빠듯, 부족, 괜찮]
+    intent: fixed_cost_balance          # signals/intents.yaml 의 의도
     offer:
       default: 월세 나가기 전날에 잔액이 모자라면 미리 알려줄까?
       woody: 월세 나가기 전날에 잔액 모자라면 내가 미리 알려줄까?
@@ -47,8 +44,7 @@ kinds:
     title: 신용점수 상승 시 대환 금리 비교 알림
     category: finance
     tone: good
-    detect:
-      any: [신용점수, 마통, 마이너스통장, 대환, 금리인하]
+    intent: credit_manage          # signals/intents.yaml 의 의도
     offer:
       default: 신용점수가 올라서 대출 갈아타기 금리를 비교할 수 있게 되면 알려줄까?
       ttokdi: 신용점수 올라서 갈아타기 금리 비교가 가능해지면 바로 알려줄까?
@@ -65,8 +61,7 @@ kinds:
     title: 친구 결혼식 전날 축의금 알림
     category: daily
     tone: good
-    detect:
-      any: [결혼식, 돌잔치, 축의금, 청첩장]
+    intent: event_money          # signals/intents.yaml 의 의도
     offer:
       default: 결혼식 전날에 축의금 챙기라고 알려줄까?
       dandi: 결혼식 전날에 축의금 챙기라고 내가 딱 알려줄까?
@@ -83,8 +78,7 @@ kinds:
     title: 동호회 회비일 정산 알림
     category: daily
     tone: good
-    detect:
-      any: [회비, 동호회, 총무, 모임통장]
+    intent: dues          # signals/intents.yaml 의 의도
     offer:
       default: 회비 걷는 날 되면 누가 안 냈는지 정리해서 알려줄까?
       dandi: 회비 걷는 날 되면 미납자 싹 정리해서 알려줄까?

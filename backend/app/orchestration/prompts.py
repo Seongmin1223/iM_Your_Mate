@@ -4,6 +4,7 @@ from __future__ import annotations
 from ..characters.registry import Character
 from ..llm.base import TurnContext
 from ..schemas import SPECIALIST_DOMAINS, Domain
+from ..tools import load_tools
 
 COMMON_RULES = """\
 [공통 규칙]
@@ -15,11 +16,11 @@ COMMON_RULES = """\
   sticker_id: 아래 스티커 목록 중 지금 분위기에 맞는 것 1개
   reply_bubbles: 말풍선 1~2개. 한 말풍선은 2~3문장 이내, 카톡처럼 짧게
   suggested_replies: 사용자가 바로 누를 수 있는 짧은 다음 말 3개 (사용자 시점 문장)
-  tool_call: 실행이 필요할 때만 (quick_transfer 축의금 송금 / moim_account 모임통장·정산 / emergency_box_save 참았음 저축 /
-             balance_fill 잔액 채우기 / set_goal 목표 적금 / oneshot_limit_check 원샷 한도조회). 아니면 name 을 none 으로
+  tool_call: 실행이 필요할 때만 ({tools}). 아니면 name 을 none 으로
   checklist_add: 사용자가 챙겨야 할 점검 항목을 짚었으면 한 줄 요약, 아니면 null
   chemi_delta: 대화가 즐거웠거나 사용자가 잘 따라왔으면 1~3, 평범하면 0
-  handoff_cta: 공식 원샷한도조회(oneshot) / 법률구조공단 안내(legal_aid) / 112 신고(report_112) / 없음(none)"""
+  handoff_cta: 공식 창구로 넘길 때만 ({links}). 아니면 none""".format(
+    tools=load_tools().prompt_tools(), links=load_tools().prompt_links())
 
 DAILY_RULES = """\
 [지금 너의 역할: 사용자가 고른 '일상 메이트']
@@ -80,6 +81,13 @@ def build_system_prompt(ctx: TurnContext) -> str:
             and not ctx.in_own_area):
         parts.append("[이번 턴] 다른 메이트의 전문 영역 주제지만, 사용자가 지금은 연결을 원하지 않았다. "
                      "일반 상식 수준으로 짧게만 답하고 다른 메이트를 다시 권하지 않는다.")
+    if ctx.comparison:
+        parts.append(
+            "[이번 턴: 비교표 카드가 말풍선 아래에 따로 나간다]\n"
+            "아래 계산 결과를 네 말투로 옮겨라. 숫자는 여기 있는 것만 쓰고 새로 계산하거나 바꾸지 않는다.\n"
+            "표 전체를 다시 쓰지 말고 핵심 한두 개만 말한다. 어느 쪽이 낫다고 정해주지 말고, 마지막은 아래 '되묻기' 취지로 끝낸다.\n"
+            + "\n".join(f"- {f}" for f in ctx.comparison.facts)
+            + f"\n- 되묻기: {ctx.comparison.ask}")
     if ctx.route.domain == Domain.SMALLTALK and "term_explain" in ctx.route.risk_tags:
         parts.append("[이번 턴] 금융 용어 질문이다. 2줄 이내로 쉬운 비유와 함께 풀어준다.")
     parts.append(COMMON_RULES)

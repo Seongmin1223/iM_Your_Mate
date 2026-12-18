@@ -1,0 +1,50 @@
+# 메이트가 말풍선 아래에 띄우는 버튼 정의를 한곳에 모은다.
+# 여기만 고치면 응답 검증, LLM 프롬프트·응답 스키마, 화면 라벨이 같이 바뀐다.
+#
+# tools : 실행 카드. 자금 이동·개설·설정 변경이라 항상 본인 확인 후 실행된다 (전금법·Agent 2단계 승인)
+#   label : 화면 카드 제목
+#   when  : LLM 에게 알려줄 '언제 쓰는지'
+#   llm   : false 면 LLM 이 고를 수 없고 엔진(알림·비교표)만 붙인다
+# links : 공식 이관 버튼. 고영향 판단·법률 판단·신고처럼 메이트가 직접 하면 안 되는 일을 공식 창구로 넘긴다
+
+tools:
+  quick_transfer:
+    label: 원탭 퀵이체
+    when: 축의금·송금처럼 받는 사람과 금액을 채워서 이체할 때
+  moim_account:
+    label: AI 모임통장
+    when: 모임통장 개설·멤버 초대·회비 정산
+  emergency_box_save:
+    label: 비상금박스 저축
+    when: 사려던 걸 참았을 때 그 돈을 비상금박스로 저축
+  balance_fill:
+    label: 잔액 채우기
+    when: 다른 은행 통장에서 부족한 잔액 채우기
+  set_goal:
+    label: 목표 적금 설정
+    when: 저축 목표 금액·기한 설정
+  oneshot_limit_check:
+    label: 원샷 한도조회
+    when: 공식 대출 한도·금리 조회
+  fx_exchange:
+    label: 외화 환전
+    when: 비대면 외화 환전 (환율 알림에서만)
+    llm: false
+
+links:
+  oneshot:
+    tag: 공식 이관
+    text: 실제 한도·금리는 은행 공식 심사 엔진에서 확인해요.
+    button: 원샷 한도조회 열기
+    when: 대출 한도·금리·승인 얘기가 나왔을 때
+  legal_aid:
+    tag: 공공 안내
+    text: 계약 효력 판단은 법률 전문가 영역이에요.
+    button: 대한법률구조공단 132 안내
+    when: 계약 조항의 법적 효력 판단이 필요할 때
+  report_112:
+    tag: 긴급
+    text: 피해가 의심되면 지금 바로 신고·지급정지부터!
+    button: 112 · 1332 연결
+    urgent: true
+    when: 사기 피해가 의심될 때

@@ -39,20 +39,6 @@ def test_approval_whether_phrase_kept():
     assert r.turn.reply_bubbles[0] == "승인 가능 여부는 공식 조회에서 봐야 해"
 
 
-def test_smalltalk_hides_financial_buttons():
-    t = _turn("고생했어!", sticker_id="woody_comfort", handoff_cta="oneshot",
-              tool_call=ToolCall(name="emergency_box_save", summary="x"))
-    r = apply_guardrails(t, character=REG["woody"], route=_route(Domain.SMALLTALK))
-    assert r.turn.tool_call is None and r.turn.handoff_cta == "none"
-
-
-def test_offer_turn_has_no_other_actions():
-    t = _turn("이사 고민되지. 똑디랑 볼래?", sticker_id="dandi_glasses",
-              tool_call=ToolCall(name="quick_transfer", summary="x"))
-    r = apply_guardrails(t, character=REG["dandi"], route=_route(Domain.CREDIT), offering=True)
-    assert r.turn.tool_call is None and r.turn.handoff_cta == "none"
-
-
 def test_foreign_sticker_replaced():
     r = apply_guardrails(_turn("안녕", sticker_id="kkeokjeong_fire"), character=REG["woody"],
                          route=_route(Domain.SMALLTALK))

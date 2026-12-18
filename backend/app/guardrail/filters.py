@@ -1,5 +1,8 @@
 """L4 출력 가드레일. LLM 이 만든 MateTurn 을 사용자에게 내보내기 전에 검사·교정한다.
 
+여기선 '말의 내용'(단정 표현 교정, 신고 안내, 공식 이관 버튼 강제)만 다룬다.
+버튼·카드를 몇 장 어떤 순서로 붙일지는 orchestration/cards.py 가 정한다.
+
 프롬프트로 금지해도 LLM 은 가끔 어긴다. 그래서 '말하지 마'(L3 프롬프트)와
 '말했으면 고쳐'(L4 후처리)를 이중으로 둔다.
 """
@@ -94,13 +97,7 @@ def apply_guardrails(turn: MateTurn, *, character: Character, route: RouteDecisi
     if turn.tool_call and turn.tool_call.name == "none":
         turn.tool_call = None
 
-    # 피로도 통제: 순수 수다·공감에는 금융 버튼을 띄우지 않는다
-    if route.domain == Domain.SMALLTALK and (turn.tool_call or turn.handoff_cta != "none"):
-        turn.tool_call, turn.handoff_cta = None, "none"
-        notes.append("순수 수다라 금융 버튼을 숨김")
-    # 제안하는 턴은 제안 카드 하나만 (실행 버튼과 섞지 않음)
-    if offering and (turn.tool_call or turn.handoff_cta != "none"):
-        turn.tool_call, turn.handoff_cta = None, "none"
+    # (어떤 카드를 실제로 붙일지는 orchestration/cards.py 의 카드 정책이 정한다)
 
     # 전금법·Agent 2단계 승인: 실행형 도구는 항상 본인 확인
     if turn.tool_call:

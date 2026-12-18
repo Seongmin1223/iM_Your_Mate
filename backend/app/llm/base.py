@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
 from ..characters.registry import Character
-from ..schemas import BridgeLine, Domain, MateTurn, RouteDecision
+from ..schemas import BridgeLine, Comparison, Domain, MateTurn, RouteDecision
 from ..session import Message
 
 # chat: 일반 대화 / offer: 공감 후 전문 메이트 제안 / entry: 모아보기 1탭 입장
@@ -29,6 +29,7 @@ class TurnContext:
     offer_hint: str | None = None        # 제안 문장 예시 (캐릭터 말투)
     offer_urgent: bool = False
     checklist: list[str] = field(default_factory=list)
+    comparison: Comparison | None = None   # 이번 턴에 붙는 비교표 (숫자는 여기 것만 쓴다)
 
     @property
     def in_own_area(self) -> bool:

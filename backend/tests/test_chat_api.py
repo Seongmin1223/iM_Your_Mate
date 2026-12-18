@@ -4,6 +4,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.helpers import card, kinds, link
 from app.characters.registry import josa, load_registry
 from app.config import Settings
 from app.llm.base import TurnContext
@@ -57,14 +58,14 @@ def test_any_character_can_be_daily_mate(client):
     for cid in ("dandi", "ttokdi", "woody", "kkeokjeong"):
         body = Chat(client, cid)("오늘 야근 힘들어")
         assert body["active_character"] == cid and body["mode"] == "daily"
-        assert body["turn"]["tool_call"] is None and body["offer"] is None
+        assert card(body, "tool") is None and card(body, "offer") is None
 
 
 def test_daily_money_handled_by_daily_mate_with_tool(client):
     body = Chat(client, "dandi")("분기 1번 보는 친구 축의금 얼마가 적당해?")
-    assert body["active_character"] == "dandi" and body["offer"] is None
-    assert body["turn"]["tool_call"]["name"] == "quick_transfer"
-    assert body["turn"]["tool_call"]["requires_confirmation"] is True
+    assert body["active_character"] == "dandi" and card(body, "offer") is None
+    assert card(body, "tool")["tool"] == "quick_transfer"
+    assert card(body, "tool")["requires_auth"] is True
 
 
 # ---------- opt-in 제안 ----------
@@ -72,8 +73,8 @@ def test_daily_money_handled_by_daily_mate_with_tool(client):
 def test_specialist_topic_offers_instead_of_switching(client):
     body = Chat(client, "kkeokjeong")("자취방 만기인데 이사 갈까?")
     assert body["active_character"] == "kkeokjeong" and body["handoff"] is None
-    assert body["offer"]["to_character"] == "ttokdi" and body["offer"]["area"] == "A"
-    assert body["offer"]["label"] == "똑디 선배랑 같이 보기"
+    assert card(body, "offer")["to_character"] == "ttokdi" and card(body, "offer")["area"] == "A"
+    assert card(body, "offer")["label"] == "똑디 선배랑 같이 보기"
 
 
 def test_accept_offer_switches_with_bridge_and_answers_original_question(client):
@@ -90,13 +91,13 @@ def test_accept_offer_switches_with_bridge_and_answers_original_question(client)
 
 def test_decline_stops_reoffering_same_area(client):
     chat = Chat(client, "woody")
-    assert chat("자취방 만기인데 이사 갈까?")["offer"]
+    assert card(chat("자취방 만기인데 이사 갈까?"), "offer")
     body = chat(decline_offer=True)
-    assert body["offer"] is None and any("재권유 안 함" in n for n in body["guardrail_notes"])
+    assert card(body, "offer") is None and any("재권유 안 함" in n for n in body["guardrail_notes"])
     again = chat("신용점수 괜찮나?")
-    assert again["offer"] is None and again["active_character"] == "woody"
+    assert card(again, "offer") is None and again["active_character"] == "woody"
     # 다른 영역은 여전히 제안 가능
-    assert chat("자취방 계약서 괜찮나?")["offer"]["area"] == "D"
+    assert card(chat("자취방 계약서 괜찮나?"), "offer")["area"] == "D"
 
 
 def test_ignoring_offer_counts_as_decline(client):
@@ -104,7 +105,7 @@ def test_ignoring_offer_counts_as_decline(client):
     chat("카드값이 왜 이래?")
     body = chat("아 몰라 오늘 날씨 좋다")
     assert any("넘김" in n for n in body["guardrail_notes"])
-    assert chat("카드값 또 많이 나왔네")["offer"] is None
+    assert card(chat("카드값 또 많이 나왔네"), "offer") is None
 
 
 def test_imminent_signal_is_urgent_even_if_suppressed(client):
@@ -112,14 +113,14 @@ def test_imminent_signal_is_urgent_even_if_suppressed(client):
     chat("자취방 계약서 괜찮나?")
     chat(decline_offer=True)
     body = chat("이 택배 링크 눌러도 돼?")
-    assert body["offer"]["urgent"] is True and body["offer"]["to_character"] == "kkeokjeong"
+    assert card(body, "offer")["urgent"] is True and card(body, "offer")["to_character"] == "kkeokjeong"
 
 
 def test_smalltalk_in_specialist_mode_stays(client):
     chat = Chat(client, "woody")
     chat(target_character="ttokdi")
     body = chat("고마워!")
-    assert body["active_character"] == "ttokdi" and body["handoff"] is None and body["offer"] is None
+    assert body["active_character"] == "ttokdi" and body["handoff"] is None and card(body, "offer") is None
 
 
 # ---------- 모아보기·바톤터치 ----------
@@ -128,20 +129,20 @@ def test_lounge_direct_entry_greets_with_quick_tasks(client):
     body = Chat(client, "woody")(target_character="ttokdi")
     assert body["handoff"]["reason"] == "direct" and body["mode"] == "specialist"
     assert body["turn"]["suggested_replies"][0] == load_registry()["ttokdi"].quick_tasks[0]
-    assert body["turn"]["handoff_cta"] == "none"
+    assert link(body) == "none"
 
 
 def test_baton_touch_a_to_d_and_back(client):
     chat = Chat(client, "woody")
     chat(target_character="ttokdi")
     offered = chat("전세대출 받으려는데 집주인이 계약서 사인해도 되냐고 재촉해")
-    assert offered["offer"]["to_character"] == "kkeokjeong" and offered["offer"]["urgent"]
+    assert card(offered, "offer")["to_character"] == "kkeokjeong" and card(offered, "offer")["urgent"]
     at_d = chat(accept_offer=True)
     assert at_d["active_character"] == "kkeokjeong" and at_d["return_to"] == "ttokdi"
     back = chat(target_character="ttokdi")
     assert back["handoff"]["reason"] == "return" and back["return_to"] is None
     assert "마저" in back["handoff"]["bridge"]["bubble"]
-    assert back["turn"]["handoff_cta"] == "oneshot"
+    assert link(back) == "oneshot"
 
 
 def test_back_to_daily_chat(client):
@@ -155,7 +156,7 @@ def test_back_to_daily_chat(client):
 def test_fraud_damage_forces_d_without_offer(client):
     body = Chat(client, "dandi")("택배 문자 링크 눌렀어")
     assert body["active_character"] == "kkeokjeong" and body["handoff"]["reason"] == "risk"
-    assert body["turn"]["handoff_cta"] == "report_112"
+    assert link(body) == "report_112"
 
 
 # ---------- 보안·한도 ----------
@@ -262,7 +263,7 @@ def test_fraud_report_after_declining_security_still_goes_to_d(client):
     chat("다른 얘기 할래")                      # 제안 무시 → D 쉬는 중
     body = chat("사기를 당했어")
     assert body["active_character"] == "kkeokjeong" and body["handoff"]["reason"] == "risk"
-    assert body["turn"]["handoff_cta"] == "report_112"
+    assert link(body) == "report_112"
 
 
 def test_fraud_question_reoffers_urgently_even_if_paused(client):
@@ -270,7 +271,7 @@ def test_fraud_question_reoffers_urgently_even_if_paused(client):
     chat("자취방 계약서 괜찮나?")
     chat(decline_offer=True)
     body = chat("이 문자 사기야?")
-    assert body["offer"]["to_character"] == "kkeokjeong" and body["offer"]["urgent"] is True
+    assert card(body, "offer")["to_character"] == "kkeokjeong" and card(body, "offer")["urgent"] is True
 
 
 def test_neutral_smalltalk_does_not_assume_tired(client):
@@ -350,7 +351,7 @@ def test_daily_money_topic_in_specialist_returns_to_daily(client):
     chat = _into_d(client)
     body = chat("이체를 할 예정이야")
     assert body["mode"] == "daily" and body["active_character"] == "woody"
-    assert body["turn"]["tool_call"]["name"] == "quick_transfer"
+    assert card(body, "tool")["tool"] == "quick_transfer"
     assert len(body["turn"]["reply_bubbles"]) == 2              # 복귀 인사 + 이체 안내
 
 

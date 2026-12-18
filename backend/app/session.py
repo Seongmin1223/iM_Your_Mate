@@ -11,11 +11,11 @@ import json
 import sqlite3
 import time
 import uuid
-from collections import deque
-from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Lock
 from typing import Any, Literal, Protocol
+
+from pydantic import BaseModel, Field
 
 from .schemas import CHARACTER_IDS, Domain, HandoffOffer, Notification, Subscription, SubscriptionOffer
 
@@ -24,52 +24,59 @@ Role = Literal["user", "mate", "divider"]
 
 # 화면 복원용으로 보관하는 최대 메시지 수 (LLM 프롬프트엔 이 중 최근 몇 턴만 쓴다)
 TRANSCRIPT_LIMIT = 200
+NOTIFICATION_LIMIT = 50
 
 
-@dataclass
-class Message:
+class Message(BaseModel):
     role: Role
     text: str
     character: str | None = None  # mate 메시지일 때 말한 캐릭터
 
 
-@dataclass
-class PendingOffer:
+class PendingOffer(BaseModel):
     offer: HandoffOffer
     domain: Domain
     user_text: str          # 제안을 부른 사용자 발화 (수락 시 전문 메이트가 이걸로 답함)
     turn_index: int
 
 
-@dataclass
-class SessionState:
+class SessionState(BaseModel):
+    """세션 하나의 전체 상태. pydantic 모델이라 필드를 추가해도 저장·복원 코드를 고칠 필요가 없다."""
     id: str
     daily_mate: str
     active_character: str
     mode: Literal["daily", "specialist"] = "daily"
-    history: deque[Message] = field(default_factory=lambda: deque(maxlen=TRANSCRIPT_LIMIT))
-    checklist: list[str] = field(default_factory=list)
-    chemi: dict[str, int] = field(default_factory=lambda: {c: 0 for c in CHARACTER_IDS})
+    history: list[Message] = Field(default_factory=list)
+    checklist: list[str] = Field(default_factory=list)
+    chemi: dict[str, int] = Field(default_factory=lambda: {c: 0 for c in CHARACTER_IDS})
     pending_offer: PendingOffer | None = None
     # 거절·무시한 영역은 이 턴 번호까지 다시 권하지 않는다
-    declined_until: dict[str, int] = field(default_factory=dict)
+    declined_until: dict[str, int] = Field(default_factory=dict)
     # 전문 → 전문 바톤터치 시 돌아갈 캐릭터 (A→D→A)
-    return_stack: list[str] = field(default_factory=list)
+    return_stack: list[str] = Field(default_factory=list)
     turns_used: int = 0
     shares: int = 0
     # 트리거 레이어: 대화 중 동의한 구독, 발생한 알림, 아직 답하지 않은 구독 제안, 거절한 구독 종류
-    subscriptions: list[Subscription] = field(default_factory=list)
-    notifications: list[Notification] = field(default_factory=list)
+    subscriptions: list[Subscription] = Field(default_factory=list)
+    notifications: list[Notification] = Field(default_factory=list)
     pending_subscription: SubscriptionOffer | None = None
-    declined_kinds: list[str] = field(default_factory=list)
+    declined_kinds: list[str] = Field(default_factory=list)
+    # 같은 비교표를 연달아 띄우지 않으려고 마지막 비교표 (kind, 입력 서명, 턴)
+    last_comparison: dict[str, Any] | None = None
+
+    def log(self, role: Role, text: str, character: str | None = None) -> None:
+        """대화 기록 추가. 오래된 건 TRANSCRIPT_LIMIT 개만 남긴다."""
+        self.history.append(Message(role=role, text=text, character=character))
+        if len(self.history) > TRANSCRIPT_LIMIT:
+            del self.history[:-TRANSCRIPT_LIMIT]
 
     def context(self) -> list[Message]:
         """마지막 '새 대화' 구분선 이후 메시지 = LLM 이 참고하는 맥락."""
-        msgs = list(self.history)
+        msgs = self.history
         for i in range(len(msgs) - 1, -1, -1):
             if msgs[i].role == "divider":
                 return msgs[i + 1:]
-        return msgs
+        return list(msgs)
 
     def recent(self, turns: int) -> list[Message]:
         return self.context()[-turns * 2:]
@@ -83,7 +90,7 @@ class SessionState:
         if clear:
             self.history.clear()
         else:
-            self.history.append(Message(role="divider", text="여기부터 새 대화"))
+            self.log("divider", "여기부터 새 대화")
         self.pending_offer = None
         self.declined_until = {}
         self.return_stack = []
@@ -102,54 +109,16 @@ class SessionState:
     # ---------- 직렬화 ----------
 
     def to_dict(self) -> dict[str, Any]:
-        p = self.pending_offer
-        return {
-            "id": self.id,
-            "daily_mate": self.daily_mate,
-            "active_character": self.active_character,
-            "mode": self.mode,
-            "history": [{"role": m.role, "text": m.text, "character": m.character} for m in self.history],
-            "checklist": self.checklist,
-            "chemi": self.chemi,
-            "pending_offer": None if p is None else {
-                "offer": p.offer.model_dump(), "domain": p.domain.value,
-                "user_text": p.user_text, "turn_index": p.turn_index,
-            },
-            "declined_until": self.declined_until,
-            "return_stack": self.return_stack,
-            "turns_used": self.turns_used,
-            "shares": self.shares,
-            "subscriptions": [s.model_dump() for s in self.subscriptions],
-            "notifications": [n.model_dump() for n in self.notifications[-50:]],
-            "pending_subscription": self.pending_subscription.model_dump() if self.pending_subscription else None,
-            "declined_kinds": self.declined_kinds,
-        }
+        d = self.model_dump(mode="json")
+        d["history"] = d["history"][-TRANSCRIPT_LIMIT:]
+        d["notifications"] = d["notifications"][-NOTIFICATION_LIMIT:]
+        return d
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "SessionState":
-        p = d.get("pending_offer")
-        return cls(
-            id=d["id"],
-            daily_mate=d["daily_mate"],
-            active_character=d["active_character"],
-            mode=d.get("mode", "daily"),
-            history=deque((Message(**m) for m in d.get("history", [])), maxlen=TRANSCRIPT_LIMIT),
-            checklist=list(d.get("checklist", [])),
-            chemi={**{c: 0 for c in CHARACTER_IDS}, **d.get("chemi", {})},
-            pending_offer=None if not p else PendingOffer(
-                offer=HandoffOffer.model_validate(p["offer"]), domain=Domain(p["domain"]),
-                user_text=p["user_text"], turn_index=p["turn_index"],
-            ),
-            declined_until=dict(d.get("declined_until", {})),
-            return_stack=list(d.get("return_stack", [])),
-            turns_used=int(d.get("turns_used", 0)),
-            shares=int(d.get("shares", 0)),
-            subscriptions=[Subscription.model_validate(s) for s in d.get("subscriptions", [])],
-            notifications=[Notification.model_validate(n) for n in d.get("notifications", [])],
-            pending_subscription=(SubscriptionOffer.model_validate(d["pending_subscription"])
-                                  if d.get("pending_subscription") else None),
-            declined_kinds=list(d.get("declined_kinds", [])),
-        )
+        d = dict(d)
+        d["chemi"] = {**{c: 0 for c in CHARACTER_IDS}, **d.get("chemi", {})}   # 캐릭터가 늘어도 옛 세션 복원
+        return cls.model_validate(d)
 
 
 def _new_state(daily_mate: str) -> SessionState:
@@ -228,7 +197,7 @@ class SqliteSessionStore(_GetOrCreate):
             return None
         try:
             return SessionState.from_dict(json.loads(row[0]))
-        except (KeyError, ValueError, TypeError):
+        except (KeyError, ValueError, TypeError):  # pydantic ValidationError 는 ValueError
             return None  # 스키마가 바뀐 옛 세션은 새로 시작
 
     def create(self, daily_mate: str) -> SessionState:

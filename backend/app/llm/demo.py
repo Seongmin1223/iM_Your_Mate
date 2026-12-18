@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..characters.registry import Character, fill_names, split_narration
-from ..schemas import SPECIALIST_DOMAINS, BridgeLine, Domain, MateTurn, ToolCall
+from ..schemas import SPECIALIST_DOMAINS, BridgeLine, Comparison, Domain, MateTurn, ToolCall
 from .base import TurnContext
 
 
@@ -223,6 +223,29 @@ def retry_turn(character: Character, user_text: str) -> MateTurn:
                     suggested_replies=[user_text[:40]] if user_text else [])
 
 
+# 비교표가 붙는 턴: 계산 결과 문장(facts)을 캐릭터 말투 한마디로 감싼다
+COMPARE_OPENER = {
+    "woody": ("계산기를 꺼내 들며", "잠깐, 숫자로 먼저 보자."),
+    "dandi": ("손가락으로 화면을 톡톡 치며", "오 이건 계산해 보면 바로 나와!"),
+    "ttokdi": ("안경을 척 밀어 올리며", "조건부터 깔끔하게 정리해볼게."),
+    "kkeokjeong": ("주판을 튕기며", "셈부터 해 보세."),
+}
+COMPARE_REPLIES = {
+    "savings_vs_loan": ["비상금박스엔 없어", "예담대 조건 더 알려줘", "그냥 해지할래"],
+    "moim_rate": ["모임통장 열어줘", "자동이체는 어떻게 걸어?", "다음에 할게"],
+    "jeonse_options": ["버팀목 요건 볼래", "무방문으로 빨리 할래", "계약 전에 뭐 확인해?"],
+}
+COMPARE_TOOL = {"moim_rate": ToolCall(name="moim_account", summary="iM 모임통장 개설 · 멤버 초대 링크 만들기")}
+
+
+def comparison_turn(c: Character, comp: Comparison) -> MateTurn:
+    narr, opener = COMPARE_OPENER.get(c.id, ("", ""))
+    return MateTurn(action_narration=narr, sticker_id=c.default_sticker,
+                    reply_bubbles=[f"{opener} {comp.facts[0]}".strip(), " ".join([*comp.facts[1:], comp.ask])],
+                    suggested_replies=COMPARE_REPLIES.get(comp.kind, []),
+                    tool_call=COMPARE_TOOL.get(comp.kind))
+
+
 class DemoGenerator:
     is_live = False
     mode = "demo"
@@ -254,6 +277,9 @@ class DemoGenerator:
             _, offer = _line(ctx.offer_hint or "")
             sticker = URGENT_STICKER[c.id] if ctx.offer_urgent else c.default_sticker
             return MateTurn(action_narration=narr, sticker_id=sticker, reply_bubbles=[empathy, offer])
+
+        if ctx.comparison:
+            return comparison_turn(c, ctx.comparison)
 
         # 본인 전문 영역 (전문 모드이거나, 일상 메이트가 마침 그 영역 담당일 때)
         if ctx.in_own_area:

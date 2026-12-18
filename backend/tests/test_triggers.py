@@ -2,6 +2,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.helpers import card, kinds, link
 from app.config import Settings
 from app.llm.demo import DemoGenerator
 from app.main import create_app
@@ -41,7 +42,7 @@ def test_every_kind_has_a_one_tap_action():
 def test_full_loop_fx_target(client):
     chat = Chat(client, "dandi")
     body = chat("다음 달 일본 여행 가는데 환전 언제 하지?")
-    offer = body["turn"]["subscription_offer"]
+    offer = card(body, "subscription")
     assert offer["kind"] == "fx_target" and offer["owner"] == "dandi" and "찔러줄까" in offer["question"]
 
     accepted = chat.api("POST", "/subscriptions/accept")
@@ -56,8 +57,8 @@ def test_full_loop_fx_target(client):
     assert opened["turn"]["reply_bubbles"] == [made[0]["text"]]   # 알림 문구가 첫 말풍선
 
     done = chat(notification_id=made[0]["id"], notification_action="proceed")
-    assert done["turn"]["tool_call"]["name"] == "fx_exchange"
-    assert "889" in done["turn"]["tool_call"]["summary"]       # Pre-fill
+    assert card(done, "tool")["tool"] == "fx_exchange"
+    assert "889" in card(done, "tool")["summary"]       # Pre-fill
     assert "889" in done["turn"]["reply_bubbles"][1]           # 열어본 뒤엔 수치 공개
 
 
@@ -70,7 +71,7 @@ def test_no_subscription_no_push(client):
 def test_risk_alert_is_transparent_and_owner_is_offering_character(client):
     chat = Chat(client, "woody")
     body = chat("이번 주 월세랑 카드값 나가는데 통장 괜찮아?")
-    assert body["turn"]["subscription_offer"]["kind"] == "balance_guard"
+    assert card(body, "subscription")["kind"] == "balance_guard"
     chat.api("POST", "/subscriptions/accept")
     n = chat.api("POST", "/simulate/rent_eve")["notifications"][0]
     assert n["owner"] == "woody" and n["tone"] == "risk"
@@ -81,7 +82,7 @@ def test_specialist_owner_switches_chat_on_open(client):
     chat = Chat(client, "dandi")
     chat(target_character="ttokdi")
     body = chat("신용점수 올리는 방법 알려줘")
-    assert body["turn"]["subscription_offer"]["owner"] == "ttokdi"
+    assert card(body, "subscription")["owner"] == "ttokdi"
     chat.api("POST", "/subscriptions/accept")
     chat(target_character="dandi")                             # 일상으로 돌아가 있어도
     n = chat.api("POST", "/simulate/credit_up")["notifications"][0]
@@ -91,16 +92,16 @@ def test_specialist_owner_switches_chat_on_open(client):
 
 def test_declined_kind_is_not_offered_again(client):
     chat = Chat(client)
-    assert chat("친구 결혼식 축의금 얼마 해?")["turn"]["subscription_offer"]
+    assert card(chat("친구 결혼식 축의금 얼마 해?"), "subscription")
     chat.api("POST", "/subscriptions/decline")
-    assert chat("결혼식 또 있네")["turn"]["subscription_offer"] is None
+    assert card(chat("결혼식 또 있네"), "subscription") is None
 
 
 def test_subscribed_kind_is_not_offered_again(client):
     chat = Chat(client)
     chat("축구 동호회 회비 얼마로 해?")
     chat.api("POST", "/subscriptions/accept")
-    assert chat("동호회 회비 또 걷어야 해")["turn"]["subscription_offer"] is None
+    assert card(chat("동호회 회비 또 걷어야 해"), "subscription") is None
 
 
 def test_later_counts_ignore_and_stop_unsubscribes(client):
@@ -126,12 +127,12 @@ def test_memory_control_reset_all(client):
     chat("결혼식 축의금 얼마 해?")
     chat.api("POST", "/subscriptions/decline")
     assert chat.api("DELETE", "/subscriptions")["removed"] == 1
-    assert chat("결혼식 또 있네")["turn"]["subscription_offer"]   # 거절 기록도 지워져 다시 제안 가능
+    assert card(chat("결혼식 또 있네"), "subscription")   # 거절 기록도 지워져 다시 제안 가능
 
 
 def test_no_offer_on_fraud_damage(client):
     body = Chat(client)("문자 링크 눌러서 환전 앱 깔았어")
-    assert body["turn"]["subscription_offer"] is None
+    assert card(body, "subscription") is None
 
 
 def test_accept_without_offer_is_conflict(client):

@@ -23,10 +23,9 @@ from .gateway.quota import can_chat, quota_left
 from .llm.base import TurnGenerator
 from .llm.demo import DemoGenerator
 from .orchestration.orchestrator import Orchestrator, TurnResult
-from .schemas import Domain, RouteDecision
 from .schemas import (
     CharacterPublic, ChatRequest, ChatResponse, Notification, SessionMessage, SessionView, Subscription,
-    TriggerEvent,
+    TriggerEvent, TurnView,
 )
 from .session import MemorySessionStore, SessionState, SessionStore, SqliteSessionStore
 
@@ -75,7 +74,7 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
     orchestrator = Orchestrator(settings, registry, generator, fallback=fallback)
     store = store or build_store(settings)
 
-    app = FastAPI(title="iM your mate API", version="0.2.0")
+    app = FastAPI(title="iM your mate API", version="0.3.0")
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins,
                        allow_methods=["*"], allow_headers=["*"])
 
@@ -91,7 +90,8 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
             session_id=state.id, mode=r.mode,  # type: ignore[arg-type]
             active_character=r.active,  # type: ignore[arg-type]
             daily_mate=state.daily_mate,  # type: ignore[arg-type]
-            handoff=r.handoff, turn=r.turn, offer=r.offer,
+            handoff=r.handoff, turn=TurnView(**r.turn.model_dump(include=set(TurnView.model_fields))),
+            cards=r.cards,
             return_to=r.return_to,  # type: ignore[arg-type]
             route=r.route, guardrail_notes=r.notes, quota_left=quota_left(state, settings), engine=r.engine,
             notification=r.notification,
@@ -263,11 +263,7 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
         except LookupError as e:
             raise HTTPException(status_code=404, detail=str(e)) from e
         store.save(state)
-        result = TurnResult(active=state.active_character, mode=state.mode, handoff=None, turn=turn, offer=None,
-                            return_to=None, route=RouteDecision(domain=Domain.SMALLTALK, confidence=1.0,
-                                                                source="forced"),
-                            notes=[], engine="trigger-template", notification=n)
-        return to_response(state, result)
+        return to_response(state, orchestrator.template_result(state, turn, n))
 
     @app.post("/api/sessions/{session_id}/share", response_model=SessionView)
     async def share(session_id: str) -> SessionView:
