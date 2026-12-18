@@ -9,13 +9,29 @@ import re
 from dataclasses import dataclass
 from typing import Mapping, Sequence
 
-from ..schemas import MemoryNote, PrefillField, PrefillPayload, PrefillSuggestion, ToolName
+from ..schemas import MemoryNote, PrefillField, PrefillPayload, PrefillSuggestion, ToolCall, ToolName
 
 _AMT_MAN_RE = re.compile(r"(\d{1,4})\s*만\s*원?")
+_AMT_MIXED_RE = re.compile(r"(\d{1,4})\s*만(?:\s*(\d{1,3})\s*천)?\s*원?")
+_AMT_KRW_NUM_RE = re.compile(r"(\d{1,3}(?:,\d{3})+|\d{4,9})\s*원")
+_AMT_CHEON_RE = re.compile(r"(\d{1,3})\s*천\s*원?")
 _AMT_EOK_RE = re.compile(r"(\d)\s*억(?:\s*(\d{1,4})\s*천\s*만?)?")
 _TERM_DAYS_RE = re.compile(r"(\d{1,2})\s*(주|일|개월|달)")
-_RECIPIENT_RE = re.compile(r"(엄마|아빠|어머니|아버지|형|누나|오빠|언니|동생|친구|집주인|총무)(?:한테|에게|께)")
+_RECIPIENT_KNOWN_RE = re.compile(r"(엄마|아빠|어머니|아버지|부모님|형|누나|오빠|언니|동생|친구|집주인|임대인|총무)(?:한테|에게|께)")
+_RECIPIENT_ANY_RE = re.compile(r"([가-힣A-Za-z]{2,6})(?:한테|에게|께)")
+_RECIPIENT_STOP = {"나", "너", "내", "니", "저", "우리", "여기", "거기", "은행", "메이트", "단디", "똑디", "우디", "꺽정", "선배"}
 _MEMBER_COUNT_RE = re.compile(r"(\d{1,2})\s*명")
+
+# 구어체 한글 금액 매핑 (긴 표현부터 매칭)
+_SPOKEN_AMOUNTS: tuple[tuple[str, int], ...] = (
+    ("십오만원", 150_000), ("십만 원", 100_000), ("십만원", 100_000),
+    ("오만 원", 50_000), ("오만원", 50_000), ("삼만 원", 30_000), ("삼만원", 30_000),
+    ("이만오천원", 25_000), ("이만 원", 20_000), ("이만원", 20_000),
+    ("만오천원", 15_000), ("만 오천원", 15_000), ("일만 원", 10_000), ("일만원", 10_000),
+    ("만 원", 10_000), ("만원", 10_000),
+    ("오천 원", 5_000), ("오천원", 5_000), ("삼천원", 3_000), ("이천원", 2_000),
+    ("천 원", 1_000), ("천원", 1_000),
+)
 
 
 @dataclass(frozen=True)
@@ -71,9 +87,85 @@ def _note_val(note: MemoryNote | None) -> str:
     return (note.value or note.summary).strip()
 
 
+def _extract_recipient(text: str) -> str | None:
+    s = text or ""
+    if m := _RECIPIENT_KNOWN_RE.search(s):
+        return m.group(1)
+    if m := _RECIPIENT_ANY_RE.search(s):
+        cand = m.group(1)
+        if cand not in _RECIPIENT_STOP:
+            return cand
+    return None
+
+
 def _extract_amount(text: str) -> str | None:
-    if m := _AMT_MAN_RE.search(text or ""):
-        return f"{int(m.group(1)) * 10000:,}원"
+    s = text or ""
+    if m := _AMT_MIXED_RE.search(s):
+        man = int(m.group(1))
+        cheon = int(m.group(2)) if m.group(2) else 0
+        return f"{man * 10_000 + cheon * 1_000:,}원"
+    if m := _AMT_KRW_NUM_RE.search(s):
+        return f"{int(m.group(1).replace(',', '')):,}원"
+    if m := _AMT_CHEON_RE.search(s):
+        return f"{int(m.group(1)) * 1_000:,}원"
+    for phrase, krw in _SPOKEN_AMOUNTS:
+        if phrase in s:
+            return f"{krw:,}원"
+    return None
+
+
+_TRANSFER_ACT_RE = re.compile(r"(보내\s*줘|보내줄래|보내자|보낼래|송금해|송금할|이체해|이체할|부쳐\s*줘|부쳐줄래|입금해\s*줘)")
+_TRANSFER_REPLY_RE = re.compile(r"(송금\s*화면|이체\s*화면|퀵이체|바로\s*보낼|이체\s*진행)")
+_EBOX_ACT_RE = re.compile(r"(비상금박스|참았음).{0,16}(넣어|저축|옮겨|보내|저장)")
+_FILL_ACT_RE = re.compile(r"(잔액|부족분).{0,10}(채워|옮겨|가져와)")
+_MOIM_ACT_RE = re.compile(r"(모임통장|회비).{0,12}(정산|만들|개설|걷어|보내)")
+_FX_ACT_RE = re.compile(r"(환전해|환전할|엔화\s*바꿔|달러\s*바꿔)")
+_GOAL_ACT_RE = re.compile(r"(목표\s*적금|저축\s*목표).{0,10}(설정|만들|등록|시작)")
+_JEONSE_ACT_RE = re.compile(r"(전세대출|무방문전세).{0,12}(신청|사전\s*입력|초안|진행)")
+_COLLAT_ACT_RE = re.compile(r"(예담대|예적금담보).{0,12}(신청|사전\s*입력|초안|진행)")
+
+
+def infer_action_tool(user_text: str, reply_text: str = "") -> ToolCall | None:
+    """LLM이 자연어로 '화면 띄워줄게'라고 답하고 tool_call을 누락했을 때 실행 도구를 안전하게 보강한다."""
+    u = (user_text or "").strip()
+    r = (reply_text or "").strip()
+    if not u:
+        return None
+    if _EBOX_ACT_RE.search(u):
+        amt = _extract_amount(u)
+        return ToolCall(
+            name="emergency_box_save",
+            summary=f"비상금박스 {amt or '참았음'} 저축 사전 입력",
+            requires_confirmation=True,
+        )
+    if _FILL_ACT_RE.search(u):
+        return ToolCall(
+            name="balance_fill",
+            summary="오픈뱅킹 잔액 채우기 사전 입력",
+            requires_confirmation=True,
+        )
+    if _TRANSFER_ACT_RE.search(u) or (_TRANSFER_REPLY_RE.search(r) and (_extract_recipient(u) or _extract_amount(u))):
+        recip = _extract_recipient(u)
+        amt = _extract_amount(u)
+        if recip and amt:
+            summary = f"{recip}에게 {amt} 원탭 퀵이체 (본인 확인 후 실행)"
+        elif amt:
+            summary = f"{amt} 원탭 퀵이체 (받는 분·금액 확인)"
+        elif recip:
+            summary = f"{recip}에게 원탭 퀵이체 (금액 확인)"
+        else:
+            summary = "원탭 퀵이체 사전 입력 (받는 분·금액 확인)"
+        return ToolCall(name="quick_transfer", summary=summary, requires_confirmation=True)
+    if _MOIM_ACT_RE.search(u):
+        return ToolCall(name="moim_account", summary="AI 모임통장 · 회비 정산 사전 입력", requires_confirmation=True)
+    if _FX_ACT_RE.search(u):
+        return ToolCall(name="fx_exchange", summary="비대면 우대 외화 환전 사전 입력", requires_confirmation=True)
+    if _GOAL_ACT_RE.search(u):
+        return ToolCall(name="set_goal", summary="목표 적금 · 자동이체 사전 입력", requires_confirmation=True)
+    if _JEONSE_ACT_RE.search(u):
+        return ToolCall(name="jeonse_loan_apply", summary="iM 무방문전세대출 사전 입력 초안", requires_confirmation=True)
+    if _COLLAT_ACT_RE.search(u):
+        return ToolCall(name="deposit_collateral_loan", summary="iM 예적금담보대출 사전 입력 초안", requires_confirmation=True)
     return None
 
 
@@ -141,23 +233,36 @@ def build_prefill(
     chat_amt = _extract_amount(user_text)
 
     if tool_name == "quick_transfer":
-        recip_m = _RECIPIENT_RE.search(user_text or "")
-        if recip_m:
-            recipient = _f("recipient", "받는 분", recip_m.group(1), "chat_context", "대화 맥락")
+        recip_name = _extract_recipient(user_text)
+        recip_sugs = [
+            _s("엄마", "최근 자주 이체한 계좌 (목업)", "mock_bank", "최근 이체"),
+            _s("집주인", "월세 정기 이체 대상 (목업)", "mock_bank", "정기 이체"),
+            _s("결혼식 친구", "경조사 축의금", "chat_context", "추천"),
+        ]
+        if recip_name:
+            recipient = _f("recipient", "받는 분", recip_name, "chat_context", "대화 맥락", suggestions=recip_sugs)
         elif "schedule.event" in mem:
-            recipient = _f("recipient", "받는 분", "결혼식 친구 (직접 확인)", "memory_note", "기억 노트")
+            recipient = _f("recipient", "받는 분", "결혼식 친구 (직접 확인)", "memory_note", "기억 노트", suggestions=recip_sugs)
         else:
-            recipient = _f("recipient", "받는 분", "받는 분 선택 필요", "mock_bank", "iM계좌(목업)")
+            recipient = _f("recipient", "받는 분", "", "mock_bank", "직접 선택",
+                           placeholder="받는 분 이름 또는 계좌 선택", suggestions=recip_sugs)
 
+        amt_sugs = [
+            _s("10,000원", "소액 퀵이체", "mock_bank", "빠른 선택"),
+            _s("50,000원", "용돈 · 축의금 기본", "mock_bank", "빠른 선택"),
+            _s("100,000원", "생활비 · 경조사", "mock_bank", "빠른 선택"),
+        ]
         if chat_amt:
-            amount = _f("amount", "송금 금액", chat_amt, "chat_context", "대화 맥락")
+            amount = _f("amount", "송금 금액", chat_amt, "chat_context", "대화 맥락", suggestions=amt_sugs)
         elif "amount" in sl:
-            amount = _f("amount", "송금 금액", sl["amount"], "trigger_slot", "알림 조건")
+            amount = _f("amount", "송금 금액", sl["amount"], "trigger_slot", "알림 조건", suggestions=amt_sugs)
         else:
-            amount = _f("amount", "송금 금액", "50,000원", "mock_bank", "기본 추천")
+            amount = _f("amount", "송금 금액", "50,000원", "mock_bank", "기본 추천", suggestions=amt_sugs)
 
+        is_parent = recip_name in ("엄마", "어머니", "아빠", "아버지", "부모님")
         memo_val = sl.get("memo") or (
-            "결혼 진심으로 축하해!" if ("축의금" in user_text or "schedule.event" in mem) else "메이트 퀵이체"
+            "결혼 진심으로 축하해!" if ("축의금" in user_text or "schedule.event" in mem)
+            else ("사랑해요 ♥" if is_parent else "메이트 퀵이체")
         )
         memo_src = "trigger_slot" if "memo" in sl else ("memory_note" if "schedule.event" in mem else "chat_context")
         memo_lbl = {"trigger_slot": "알림 조건", "memory_note": "기억 노트", "chat_context": "대화 맥락"}[memo_src]
@@ -168,7 +273,7 @@ def build_prefill(
                    "mock_bank", "iM계좌(목업)"),
                 recipient,
                 amount,
-                _f("memo", "받는 분 통장 표기", memo_val, memo_src, memo_lbl),
+                _f("memo", "받는 분 통장 표기", memo_val, memo_src, memo_lbl, required=False),
             ],
         )
 

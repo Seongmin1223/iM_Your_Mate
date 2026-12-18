@@ -756,3 +756,38 @@ def test_prefill_draft_save_restore_and_clear_on_confirm(client):
     assert j_after["jeonse"]["steps"][3]["actor_kind"] == "bank"
     assert j_after["jeonse"]["steps"][3]["state"] == "active"
 
+
+def test_quick_transfer_natural_korean_mom_manwon_attaches_tool_and_prefill(client):
+    # "나 엄마한테 만원 보내줘" → SMALLTALK로 빠지지 않고 quick_transfer 카드 + Pre-fill(엄마 / 10,000원) 자동 부착
+    r = client.post("/api/chat", json={
+        "daily_mate": "dandi",
+        "message": "나 엄마한테 만원 보내줘",
+    }).json()
+    assert r["route"]["domain"] == "daily_money"
+    tc = r["turn"]["tool_call"]
+    assert tc is not None and tc["name"] == "quick_transfer"
+    assert tc["requires_confirmation"] is True
+    fields = {f["label"]: f["value"] for f in tc["prefill"]["fields"]}
+    assert fields["받는 분"] == "엄마"
+    assert fields["송금 금액"] == "10,000원"
+
+    # 일반 이름 + 복합 한글 금액("성민이한테 3만 5천원 송금해줘") 및 비상금박스("비상금박스에 오만원 넣어줘")도 정상 추출
+    r2 = client.post("/api/chat", json={
+        "session_id": r["session_id"],
+        "message": "성민이한테 3만 5천원 송금해줘",
+    }).json()
+    tc2 = r2["turn"]["tool_call"]
+    assert tc2 is not None and tc2["name"] == "quick_transfer"
+    f2 = {f["label"]: f["value"] for f in tc2["prefill"]["fields"]}
+    assert f2["받는 분"] == "성민이"
+    assert f2["송금 금액"] == "35,000원"
+
+    r3 = client.post("/api/chat", json={
+        "session_id": r["session_id"],
+        "message": "비상금박스에 오만원 넣어줘",
+    }).json()
+    tc3 = r3["turn"]["tool_call"]
+    assert tc3 is not None and tc3["name"] == "emergency_box_save"
+    f3 = {f["label"]: f["value"] for f in tc3["prefill"]["fields"]}
+    assert f3["저축 금액"] == "50,000원"
+

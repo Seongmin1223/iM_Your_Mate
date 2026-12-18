@@ -29,7 +29,7 @@ from ..knowledge.retriever import format_knowledge_blocks, retrieve_knowledge
 from ..llm.base import Situation, TurnContext, TurnGenerator
 from ..llm.demo import retry_turn
 from ..memory.notes import extract_memory_drafts, upsert_memory_note
-from ..prefill.engine import build_prefill
+from ..prefill.engine import build_prefill, infer_action_tool
 from ..schemas import (
     SPECIALIST_DOMAINS, BridgeLine, ChatRequest, Domain, HandoffEvent, HandoffOffer, MateTurn, MemoryNote,
     Notification, RouteDecision,
@@ -413,6 +413,13 @@ class Orchestrator:
             )
             if saved_note and all(x.id != saved_note.id for x in memory_saved):
                 memory_saved.append(saved_note)
+
+        # 자연어 송금·저축·환전 등 실행 요청인데 LLM이 tool_call을 누락한 경우 안전하게 보강
+        if (turn.tool_call is None and situation == "chat" and not offer
+                and "fraud_damage" not in decision.risk_tags):
+            inferred = infer_action_tool(user_text, " ".join(turn.reply_bubbles))
+            if inferred is not None:
+                turn.tool_call = inferred
 
         # 실행 도구가 있으면 L6 목 뱅킹 데이터 + L5 기억 노트로 사전 입력(Pre-fill) 채우기
         if turn.tool_call and turn.tool_call.prefill is None:
