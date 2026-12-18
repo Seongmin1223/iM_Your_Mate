@@ -440,6 +440,114 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 }
 .jd-actions { display: flex; flex-direction: column; gap: 7px; margin-top: 2px; }
 
+/* ================= iM뱅크 공식 코어 · 은행 내부 심사 목업 화면 ================= */
+.screen.imbank {
+  position: absolute; inset: 0; z-index: 45;
+  background: #f1f5fa; display: flex; flex-direction: column;
+}
+.imb-bar {
+  display: flex; align-items: center; gap: 8px;
+  padding: 46px 14px 12px;
+  background: linear-gradient(135deg, #0e2a4d 0%, #154273 65%, #0f5f72 100%);
+  color: #fff; flex-shrink: 0;
+}
+.imb-back {
+  width: 34px; height: 34px; border-radius: 50%; border: none;
+  background: rgba(255, 255, 255, .14); color: #fff; cursor: pointer;
+  display: grid; place-items: center; flex-shrink: 0;
+}
+.imb-back svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+.imb-brand { display: flex; align-items: baseline; gap: 7px; flex: 1; min-width: 0; }
+.imb-logo { font-size: 16px; font-weight: 800; letter-spacing: -.3px; }
+.imb-logo b { color: #36e5bd; font-weight: 900; }
+.imb-bar-title { font-size: 13px; font-weight: 700; opacity: .92; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.imb-core-pill {
+  font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 99px;
+  background: rgba(54, 229, 189, .2); border: 1px solid rgba(54, 229, 189, .5); color: #a7f9e5;
+  flex-shrink: 0;
+}
+.imb-body {
+  flex: 1; overflow-y: auto; padding: 14px 14px 26px;
+  display: flex; flex-direction: column; gap: 11px;
+}
+.imb-hero {
+  background: linear-gradient(150deg, #10325c 0%, #1b4e86 100%);
+  color: #fff; border-radius: 18px; padding: 15px 15px 14px;
+  box-shadow: 0 8px 20px rgba(15, 42, 77, .18);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.imb-hero.done { background: linear-gradient(150deg, #0b5d50 0%, #0d7a69 100%); }
+.imb-hero-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.imb-status-badge {
+  font-size: 11px; font-weight: 800; padding: 3px 9px; border-radius: 99px;
+  background: #36e5bd; color: #07332b;
+}
+.imb-ref { font-size: 10.5px; opacity: .82; font-weight: 600; }
+.imb-title { font-size: 17px; font-weight: 900; margin: 2px 0 0; letter-spacing: -.3px; line-height: 1.3; }
+.imb-sub { font-size: 12px; opacity: .88; margin: 0; line-height: 1.45; }
+.imb-metrics {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 6px;
+}
+.imb-metric {
+  background: rgba(255, 255, 255, .11); border: 1px solid rgba(255, 255, 255, .18);
+  border-radius: 12px; padding: 9px 10px; display: flex; flex-direction: column; gap: 2px;
+}
+.imb-metric small { font-size: 10.5px; opacity: .8; }
+.imb-metric b { font-size: 14px; font-weight: 900; color: #fff; }
+.imb-card {
+  background: #fff; border-radius: 16px; padding: 13px 14px;
+  border: 1px solid #dbe4f0; box-shadow: 0 2px 8px rgba(15, 42, 77, .04);
+  display: flex; flex-direction: column; gap: 9px;
+}
+.imb-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.imb-card-head h3 { font-size: 13.5px; font-weight: 800; color: #0f294a; margin: 0; }
+.imb-chip {
+  font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 99px;
+  background: #dbeafe; color: #1d4ed8;
+}
+.imb-chip.done { background: #d1fae5; color: #047857; }
+.imb-chip.soft { background: #eef2f7; color: #475569; }
+.imb-timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0; }
+.imb-tl-item {
+  position: relative; display: flex; gap: 10px; padding-bottom: 12px;
+}
+.imb-tl-item:last-child { padding-bottom: 0; }
+.imb-tl-item:not(:last-child)::before {
+  content: ""; position: absolute; left: 10px; top: 22px; bottom: 0;
+  width: 2px; background: #dbe4f0;
+}
+.imb-tl-item.done:not(:last-child)::before { background: #2563eb; }
+.imb-tl-dot {
+  width: 22px; height: 22px; border-radius: 50%; flex-shrink: 0; z-index: 1;
+  display: grid; place-items: center; font-size: 11px; font-weight: 900;
+  background: #e2e8f0; color: #64748b; border: 2px solid #fff;
+  box-shadow: 0 0 0 2px #cbd5e1;
+}
+.imb-tl-item.done .imb-tl-dot { background: #2563eb; color: #fff; box-shadow: 0 0 0 2px #bfdbfe; }
+.imb-tl-item.active .imb-tl-dot {
+  background: #1d4ed8; color: #fff; box-shadow: 0 0 0 4px rgba(37, 99, 235, .24);
+}
+.imb-tl-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.imb-tl-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.imb-tl-head b { font-size: 12.5px; color: #0f294a; }
+.imb-tl-item.pending .imb-tl-head b { color: #64748b; }
+.imb-tl-body small { font-size: 11.5px; color: #5b6b7d; line-height: 1.4; }
+.imb-dl { margin: 0; display: flex; flex-direction: column; gap: 7px; }
+.imb-dl-row {
+  display: flex; justify-content: space-between; gap: 10px; font-size: 12px;
+  padding-bottom: 6px; border-bottom: 1px dashed #e6edf5;
+}
+.imb-dl-row:last-child { border-bottom: none; padding-bottom: 0; }
+.imb-dl-row dt { color: #64748b; font-weight: 600; flex-shrink: 0; }
+.imb-dl-row dd { margin: 0; color: #0f294a; font-weight: 800; text-align: right; word-break: keep-all; }
+.imb-notice {
+  font-size: 11px; color: #52657a; background: #e8eff8; border: 1px solid #d0deef;
+  border-radius: 12px; padding: 9px 11px; line-height: 1.45;
+}
+.imb-actions { display: flex; flex-direction: column; gap: 7px; margin-top: 2px; }
+.btn.bank-primary { background: #1d4ed8; color: #fff; }
+.btn.bank-primary:hover { background: #1e40af; }
+
 /* 대화 화면 내부 '상점' 탭 코스튬 2x2 비주얼 그리드 */
 .costume-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 8px; }
 .costume-card {

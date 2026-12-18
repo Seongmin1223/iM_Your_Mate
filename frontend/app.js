@@ -3,7 +3,7 @@
 // 대화는 /api/chat/stream (SSE) 으로 받아 typing → bridge → typing → turn 순서로 그린다.
 
 const $ = (sel) => document.querySelector(sel);
-const ASSET_VER = "v=9";
+const ASSET_VER = "v=10";
 const COSTUME_MAP = {
   costume_dandi_santa:     { char: "dandi",      kit: "dandi_santa",     moods: ["happy", "comfort", "alert", "panic", "proud"] },
   costume_ttokdi_hanbok:   { char: "ttokdi",     kit: "ttokdi_hanbok",   moods: ["happy", "think", "strict", "cheer", "comfort"] },
@@ -166,6 +166,7 @@ function bindAppShell() {
   $("#memory-clear-all").onclick = clearMemoryAll;
   $("#prefill-confirm").onclick = confirmPrefill;
   $("#prefill-close").onclick = closePrefillWithDraftSave;
+  $("#imb-back").onclick = closeImBankScreen;
   $("#perk-toggle").onclick = toggleImPerk;
   $("#invite-btn").onclick = inviteFriend;
   $("#mascot-toggle").onclick = toggleMascotMode;
@@ -992,14 +993,24 @@ async function closePrefillWithDraftSave() {
 }
 
 async function confirmPrefill() {
+  const inputs = [...$("#prefill-fields").querySelectorAll("input")];
+  const submittedValues = {};
+  inputs.forEach((inp) => {
+    const k = inp.dataset.label || "";
+    const v = inp.value.trim();
+    if (k && v) submittedValues[k] = v;
+  });
+  const tool = S.prefillTool || "";
+  const title = S.prefillTitle || TOOL[tool] || "iM뱅크 공식 실행";
   $("#prefill-sheet").classList.add("hidden");
-  if (S.prefillTool) delete S.localDrafts[S.prefillTool];
+  if (tool) delete S.localDrafts[tool];
+  let latestJourneys = S.journeys || [];
   if (S.session) {
     try {
       const res = await fetch(`/api/sessions/${S.session}/prefill/confirm`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tool: S.prefillTool || "" }),
+        body: JSON.stringify({ tool }),
       });
       if (res.ok) {
         const q = await res.json();
@@ -1009,7 +1020,10 @@ async function confirmPrefill() {
         S.lastTokenLabel = q.token_label || "";
         S.taskGrace = Boolean(q.task_grace);
         renderQuota();
-        if (q.journeys) renderJourneys(q.journeys);
+        if (q.journeys) {
+          latestJourneys = q.journeys;
+          renderJourneys(q.journeys);
+        }
       }
     } catch { /* 무시 */ }
   }
@@ -1017,6 +1031,7 @@ async function confirmPrefill() {
   S.prefillDone = null;
   S.prefillTool = "";
   if (done) done();
+  openImBankScreen({ mode: "prefill", tool, title, values: submittedValues, journeys: latestJourneys });
 }
 
 function setChips(items) {
@@ -1421,13 +1436,21 @@ function renderJourneys(journeys) {
     const stepper = buildStepperNodes(j, (idx) => openJourneySheet(j, idx));
 
     const foot = el("div", "j-card-foot");
-    foot.appendChild(el("span", "j-tap-hint", "각 동그라미를 누르면 상세 팝업이 열려요"));
+    foot.appendChild(el("span", "j-tap-hint", "동그라미를 누르면 상세 팝업이 열려요"));
+    const footBtns = el("div", "j-head-right");
+    if (inBank || j.is_done) {
+      const bankBtn = el("button", "j-adv-btn", "🏦 iM 심사 화면");
+      bankBtn.type = "button";
+      bankBtn.onclick = (e) => { e.stopPropagation(); openImBankScreen({ mode: "journey", journey: j }); };
+      footBtns.appendChild(bankBtn);
+    }
     if (!j.is_done) {
-      const adv = el("button", "j-adv-btn", "🧪 다음 단계 (시연)");
+      const adv = el("button", "j-adv-btn", "🧪 다음 단계");
       adv.type = "button";
       adv.onclick = (e) => { e.stopPropagation(); advanceJourneyDemo(j.id); };
-      foot.appendChild(adv);
+      footBtns.appendChild(adv);
     }
+    foot.appendChild(footBtns);
 
     card.append(head, status, stepper, foot);
     box.appendChild(card);
@@ -1494,6 +1517,15 @@ function openJourneySheet(journey, focusIdx = 0) {
 
     const act = $("#jd-actions");
     act.innerHTML = "";
+    if (st.actor_kind === "bank") {
+      const imbBtn = el("button", "btn bank-primary", "🏦 iM뱅크 공식 내부 심사 화면 열기");
+      imbBtn.type = "button";
+      imbBtn.onclick = () => {
+        sheet.classList.add("hidden");
+        openImBankScreen({ mode: "journey", journey });
+      };
+      act.appendChild(imbBtn);
+    }
     if (st.tool) {
       const pfBtn = el("button", "btn primary", st.has_draft ? "📝 중간 저장 이어서 작성하기" : "📝 이 단계 사전 입력(Pre-fill) 열기");
       pfBtn.type = "button";
@@ -1535,6 +1567,286 @@ async function advanceJourneyDemo(journeyId) {
   renderJourneys(d.journeys || []);
   toast("🏦 금융 과업 단계가 업데이트됐어요 (시연)");
   return d.journeys || [];
+}
+
+// ---------- iM뱅크 공식 코어 · 은행 내부 심사 화면 (목업) ----------
+const IMBANK_PRESET = {
+  jeonse_loan_apply: {
+    bar: "여신 · 전세대출 심사",
+    journeyId: "jeonse",
+    badge: "공식 심사 접수",
+    title: "iM 무방문전세대출 심사 진행 중",
+    sub: "AI 초안이 iM뱅크 공식 여신 심사 엔진으로 안전하게 이관됐어요. 실시간 내부 심사 현황을 확인하세요.",
+    metrics: [
+      { label: "가심사 예상 한도", value: "최대 1억 6,000만 원" },
+      { label: "예상 적용 금리", value: "연 3.48% ~ 3.85%" },
+    ],
+    timeline: [
+      { title: "본인인증 · 마이데이터 소득 스크래핑", desc: "국세청·건보공단 소득 및 재직 정보 자동 수집 완료" },
+      { title: "신용평가 · DSR 정밀 산출", desc: "NICE/KCB 신용점수 및 총부채원리금상환비율(DSR) 검증" },
+      { title: "임대차계약서 · 확정일자 진위 확인", desc: "임대인·등기부등본·보증금 일치 여부 여신 심사팀 검수" },
+      { title: "보증기관(HF·SGI) 최종 승인 · 실행", desc: "보증서 발급 및 전자약정 후 잔금일 임대인 계좌 송금" },
+    ],
+  },
+  oneshot_limit_check: {
+    bar: "여신 · 원샷 한도조회",
+    journeyId: "jeonse",
+    badge: "가심사 완료",
+    title: "iM 원샷 한도조회 공식 결과",
+    sub: "신용점수 영향 없는 가조회 결과예요. 아래 예상 조건으로 무방문전세대출 본심사를 이어갈 수 있어요.",
+    metrics: [
+      { label: "통합 예상 한도", value: "1억 6,000만 원" },
+      { label: "최저 예상 금리", value: "연 3.42% (우대 포함)" },
+    ],
+    timeline: [
+      { title: "신용정보 가조회 (점수 영향 없음)", desc: "기존 대출·카드 한도·연체 이력 자동 확인 완료" },
+      { title: "iM 전세·신용 상품군 자동 매칭", desc: "청년 버팀목 / iM 무방문전세대출(HF) 2종 적합 판정" },
+      { title: "서류 제출 · 본심사 대기", desc: "임대차계약서 촬영·제출 시 공식 본심사로 전환돼요" },
+    ],
+  },
+  deposit_collateral_loan: {
+    bar: "여신 · 예적금담보대출",
+    journeyId: "collateral",
+    badge: "담보 자동심사",
+    title: "iM 예적금담보대출 담보 심사",
+    sub: "보유 예적금을 해지하지 않고 질권 설정 후 즉시 입금되는 비대면 담보 심사 화면이에요.",
+    metrics: [
+      { label: "담보 가능 한도 (95%)", value: "최대 171만 원" },
+      { label: "적용 금리 (수신+1.1%)", value: "연 4.60% (목업)" },
+    ],
+    timeline: [
+      { title: "담보 대상 예적금 계좌 검증", desc: "세븐적금 납입액·압류/사고 여부 자동 확인 완료" },
+      { title: "질권 설정 · 담보 한도 산출", desc: "iM뱅크 여신 코어에서 담보 인정비율 및 금리 확정" },
+      { title: "전자약정 · 입출금 계좌 즉시 송금", desc: "약정서 전자서명 완료 즉시 지정 계좌로 입금 실행" },
+    ],
+  },
+  fx_exchange: {
+    bar: "외환 · 비대면 환전",
+    journeyId: "travel",
+    badge: "외환 심사·확정",
+    title: "iM 비대면 우대 환전 신청",
+    sub: "실시간 고시환율과 우대율을 적용해 환전 출금 및 수령 교환권을 발급하는 공식 화면이에요.",
+    metrics: [
+      { label: "적용 우대율", value: "최대 90% 우대" },
+      { label: "출금 계좌", value: "iM 직장인통장" },
+    ],
+    timeline: [
+      { title: "실시간 고시환율 · 우대율 확정", desc: "외환 코어 실시간 환율 및 우대 쿠폰 자동 적용 완료" },
+      { title: "일일 환전 한도 · 잔액 확인", desc: "외국환거래법 한도 및 출금 가능 잔액 검증" },
+      { title: "환전 출금 · 외화 수령 교환권 발급", desc: "수령 지점/공항 환전소 바코드 즉시 발급" },
+    ],
+  },
+  quick_transfer: {
+    bar: "이체 · 원탭 퀵이체",
+    badge: "이체 처리 완료",
+    done: true,
+    title: "iM뱅크 즉시 이체가 완료됐어요",
+    sub: "본인 확인을 거쳐 안전하게 송금 처리됐습니다.",
+    metrics: [
+      { label: "출금 계좌", value: "iM 직장인통장" },
+      { label: "이체 수수료", value: "0원 (면제)" },
+    ],
+    timeline: [
+      { title: "수취인 계좌 · FDS 이상거래 확인", desc: "정상 계좌 및 사기 이력 없음 확인 완료" },
+      { title: "즉시 이체 출금 · 송금 완료", desc: "실시간 계좌이체 처리 및 거래내역 반영 완료" },
+    ],
+  },
+  set_goal: {
+    bar: "수신 · 목표 적금",
+    badge: "적금 개설 완료",
+    done: true,
+    title: "iM 목표 적금 자동이체가 등록됐어요",
+    sub: "설정한 목표와 이체일에 맞춰 iM뱅크 수신 코어에 자동 등록됐습니다.",
+    metrics: [
+      { label: "상품명", value: "iM 세븐적금 (목업)" },
+      { label: "자동이체", value: "매월 지정일 실행" },
+    ],
+    timeline: [
+      { title: "약관 동의 · 계좌 개설 완료", desc: "신규 적금 계좌번호 발급 완료" },
+      { title: "자동이체 스케줄 등록 완료", desc: "매월 급여 다음 날 자동 적립 예정" },
+    ],
+  },
+  emergency_box_save: {
+    bar: "수신 · 비상금박스",
+    badge: "저축 완료",
+    done: true,
+    title: "비상금박스로 바로 옮겼어요",
+    sub: "참은 소비 금액을 파킹 비상금박스에 즉시 보관했습니다.",
+    metrics: [
+      { label: "입금 계좌", value: "iM 비상금박스" },
+      { label: "적용 금리", value: "연 2.8% (파킹)" },
+    ],
+    timeline: [
+      { title: "입출금 → 비상금박스 즉시 이체", desc: "수수료 없이 실시간 보관 완료" },
+    ],
+  },
+  moim_account: {
+    bar: "수신 · iM 모임통장",
+    badge: "모임 개설 완료",
+    done: true,
+    title: "iM 모임통장이 개설됐어요",
+    sub: "모임원 초대 링크와 회비 자동 알림이 준비됐습니다.",
+    metrics: [
+      { label: "계좌 유형", value: "iM 모임통장" },
+      { label: "회비 관리", value: "자동 정산 활성" },
+    ],
+    timeline: [
+      { title: "모임통장 계좌 개설 완료", desc: "투명 회비 공개 설정 적용 완료" },
+      { title: "모임원 초대 링크 발급", desc: "카카오톡·링크로 바로 초대 가능" },
+    ],
+  },
+  contract_journey: {
+    bar: "보안 · FDS · 안심 프리셋",
+    journeyId: "contract",
+    badge: "보안 심사 중",
+    title: "iM뱅크 이상거래(FDS) · 안심보안 설정",
+    sub: "공공기관 검증 결과를 바탕으로 계좌 보안 점검 및 지연이체 프리셋을 적용하는 공식 보안 화면이에요.",
+    metrics: [
+      { label: "FDS 위험도", value: "정상 (이상 없음)" },
+      { label: "보안 프리셋", value: "지연이체 3시간" },
+    ],
+    timeline: [
+      { title: "단말기 · 로그인 보안 상태 점검", desc: "등록 기기 및 해외 IP 이상 접속 없음 확인 완료" },
+      { title: "사기 신고 계좌 · FDS 이상탐지", desc: "송금 예정 계좌 보이스피싱·사기 신고 이력 대조" },
+      { title: "안심 보안 프리셋(지연이체·한도) 적용", desc: "3시간 지연이체 및 비대면 이체 한도 안전 설정" },
+    ],
+  },
+};
+
+function closeImBankScreen() {
+  $("#screen-imbank")?.classList.add("hidden");
+}
+
+function openImBankScreen({ mode = "prefill", tool = "", title = "", values = {}, journey = null, journeys = null } = {}) {
+  const screen = $("#screen-imbank");
+  if (!screen) return;
+  const jList = journeys || S.journeys || [];
+  const presetKey = mode === "journey" && journey
+    ? ({ jeonse: "jeonse_loan_apply", collateral: "deposit_collateral_loan", travel: "fx_exchange", contract: "contract_journey" }[journey.id] || "jeonse_loan_apply")
+    : (tool || "jeonse_loan_apply");
+  const spec = IMBANK_PRESET[presetKey] || {
+    bar: "공식 심사 · 실행",
+    badge: "처리 완료",
+    done: true,
+    title: title || "iM뱅크 공식 처리 완료",
+    sub: "확인하신 내용이 iM뱅크 공식 화면으로 안전하게 전달됐어요.",
+    metrics: [{ label: "처리 채널", value: "iM뱅크 비대면" }, { label: "상태", value: "정상 접수" }],
+    timeline: [{ title: "공식 코어 접수 완료", desc: "본인 확인 및 전산 반영 완료" }],
+  };
+
+  let curJourney = journey || (spec.journeyId ? jList.find((x) => x.id === spec.journeyId) : null);
+
+  const renderBank = () => {
+    const isDone = Boolean(spec.done || curJourney?.is_done);
+    $("#imb-bar-title").textContent = spec.bar;
+    $("#imb-hero").className = `imb-hero${isDone ? " done" : ""}`;
+    $("#imb-badge").textContent = isDone ? "✓ 공식 심사·실행 완료" : spec.badge;
+    const now = new Date();
+    const refNo = `iM-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}-${String(1000 + ((now.getMinutes() * 73 + now.getSeconds() * 11) % 8999))}`;
+    $("#imb-ref").textContent = `접수번호 ${refNo}`;
+    $("#imb-title").textContent = isDone && curJourney ? `${curJourney.title} 심사·실행 완료` : spec.title;
+    $("#imb-sub").textContent = isDone && curJourney
+      ? "iM뱅크 공식 심사 및 실행 절차가 모두 마무리됐어요. 과업 보드에서도 완료 상태로 반영됐습니다."
+      : spec.sub;
+
+    const mBox = $("#imb-metrics");
+    mBox.innerHTML = "";
+    (spec.metrics || []).forEach((m) => {
+      const cell = el("div", "imb-metric");
+      cell.append(el("small", "", m.label), el("b", "", m.value));
+      mBox.appendChild(cell);
+    });
+
+    // 내부 심사 타임라인 계산: journey 진행도에 연동
+    const tl = $("#imb-timeline");
+    tl.innerHTML = "";
+    const totalTl = spec.timeline.length;
+    let doneCount = isDone ? totalTl : 1;
+    if (!isDone && curJourney) {
+      const bankSteps = curJourney.steps.filter((s) => s.actor_kind === "bank");
+      const bankDone = bankSteps.filter((s) => s.state === "done").length;
+      const bankActive = bankSteps.some((s) => s.state === "active");
+      doneCount = bankDone > 0 ? Math.min(totalTl - 1, Math.max(2, totalTl - (bankSteps.length - bankDone))) : (bankActive ? 1 : 0);
+    }
+    const fracChip = $("#imb-review-frac");
+    fracChip.className = `imb-chip${isDone ? " done" : ""}`;
+    fracChip.textContent = isDone ? `${totalTl}/${totalTl} 완료` : `${Math.min(doneCount + 1, totalTl)}/${totalTl} 심사 중`;
+
+    spec.timeline.forEach((step, idx) => {
+      const st = idx < doneCount ? "done" : idx === doneCount ? "active" : "pending";
+      const li = el("li", `imb-tl-item ${st}`);
+      li.appendChild(el("span", "imb-tl-dot", st === "done" ? "✓" : `${idx + 1}`));
+      const body = el("div", "imb-tl-body");
+      const hd = el("div", "imb-tl-head");
+      hd.append(
+        el("b", "", step.title),
+        el("span", `j-st-tag ${st}`, st === "done" ? "완료" : st === "active" ? "심사 중" : "대기"),
+      );
+      body.append(hd, el("small", "", step.desc));
+      li.appendChild(body);
+      tl.appendChild(li);
+    });
+
+    // 이관 내역 표시
+    const dl = $("#imb-summary-list");
+    dl.innerHTML = "";
+    const valEntries = Object.entries(values || {});
+    if (valEntries.length) {
+      valEntries.forEach(([k, v]) => {
+        const row = el("div", "imb-dl-row");
+        row.append(el("dt", "", k), el("dd", "", v));
+        dl.appendChild(row);
+      });
+    } else if (curJourney) {
+      const curStep = curJourney.steps[Math.min(curJourney.completed, curJourney.steps.length - 1)];
+      [
+        ["금융 과업", `${curJourney.icon} ${curJourney.title}`],
+        ["전체 진행도", `${curJourney.completed} / ${curJourney.total} 단계`],
+        ["현재 담당", curStep?.actor || "iM뱅크 내부심사"],
+        ["이관 출처", "iM your mate 사전 준비 완료"],
+      ].forEach(([k, v]) => {
+        const row = el("div", "imb-dl-row");
+        row.append(el("dt", "", k), el("dd", "", v));
+        dl.appendChild(row);
+      });
+    } else {
+      const row = el("div", "imb-dl-row");
+      row.append(el("dt", "", "확인 상태"), el("dd", "", "본인 확인 및 동의 완료"));
+      dl.appendChild(row);
+    }
+
+    const act = $("#imb-actions");
+    act.innerHTML = "";
+    if (curJourney && !curJourney.is_done && S.session) {
+      const simBtn = el("button", "btn bank-primary", "🧪 은행 내부 심사 다음 단계 완료 처리 (시연)");
+      simBtn.type = "button";
+      simBtn.onclick = async () => {
+        const updated = await advanceJourneyDemo(curJourney.id);
+        const refreshed = updated?.find((x) => x.id === curJourney.id);
+        if (refreshed) {
+          curJourney = refreshed;
+          renderBank();
+        }
+      };
+      act.appendChild(simBtn);
+    }
+    const goBoard = el("button", "btn primary", "📊 과업 보드에서 전체 단계 보기");
+    goBoard.type = "button";
+    goBoard.onclick = () => {
+      closeImBankScreen();
+      if ($("#screen-chat").classList.contains("hidden")) openChat();
+      showView("board");
+      refreshBoard();
+    };
+    const backMate = el("button", "btn ghost", "메이트 대화창으로 돌아가기");
+    backMate.type = "button";
+    backMate.onclick = closeImBankScreen;
+    act.append(goBoard, backMate);
+  };
+
+  renderBank();
+  screen.classList.remove("hidden");
+  $("#imb-body").scrollTop = 0;
 }
 
 function renderBoard(checklist) {
