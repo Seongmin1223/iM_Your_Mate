@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>iM your mate · 데모</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
-  <link rel="stylesheet" href="/styles.css?v=7">
+  <link rel="stylesheet" href="/styles.css?v=8">
 </head>
 <body>
   <div class="phone" id="phone">
@@ -110,13 +110,13 @@
       <div class="sub-body">
         <div class="panel flat shop-head">
           <div class="panel-head">
-            <h2>내 민트 잎 🌿</h2>
-            <span id="shop-points" class="cap-badge">100잎</span>
+            <h2>내 유대포인트 🌿</h2>
+            <span id="shop-points" class="cap-badge">100 P</span>
           </div>
-          <p class="mem-sub">대화·금융 학습·사기 스파링·친구 초대로 모아 채팅방과 메이트를 꾸며요.</p>
+          <p class="mem-sub">대화·금융 학습·사기 스파링·친구 초대로 모은 비금전 유대포인트로 코스튬과 테마를 꾸며요.</p>
           <div class="shop-perks">
             <button class="btn ghost" id="perk-toggle">🌟 iM 주거래 우대 체험 (에너지 2배)</button>
-            <button class="btn primary" id="invite-btn">🔗 친구 초대 (+100잎 · 잠옷 우디 해금)</button>
+            <button class="btn primary" id="invite-btn">🔗 친구 초대 (+100 P · 잠옷 우디 해금)</button>
             <button class="btn ghost" id="mascot-toggle">🐾 원래 마스코트 모드 켜기 (Lv.1~ 무료)</button>
           </div>
           <p class="perk-note">※ iM 주거래 우대는 입출금·생활거래 기준이며 <b>대출·투자 상품 실행은 우대 대상에서 제외</b>돼요.</p>
@@ -139,7 +139,7 @@
             <button type="button" class="demo-chemi-btn reset" data-chemi-all-score="0">초기화</button>
           </div>
         </div>
-        <p class="demo-note">현금 충전·환전·외부 결제·확률 뽑기(가챠)가 없는 비금전 꾸미기 전용 리워드예요.<br>코스튬·표정은 대화 케미·민트 잎·친구 초대로만 해금되며 금융상품 가입·대출 실행에는 적립되지 않아요.</p>
+        <p class="demo-note">현금 충전·환전·외부 결제·확률 뽑기(가챠)가 없는 비금전 꾸미기 전용 리워드예요.<br>코스튬·표정은 대화 케미·유대포인트·친구 초대로만 해금되며 금융상품 가입·대출 실행에는 적립되지 않아요.</p>
       </div>
     </section>
 
@@ -218,8 +218,9 @@
       <div id="main" class="main hidden">
         <nav class="line-tabs">
           <button class="tab active" data-view="chat">대화창</button>
-          <button class="tab" data-view="board">과업 · 기억</button>
-          <button class="tab" data-view="lounge">전문 영역</button>
+          <button class="tab" data-view="board">과업·기억</button>
+          <button class="tab" data-view="lounge">전문영역</button>
+          <button class="tab" data-view="shop">상점</button>
           <button class="new-context" id="new-context">↻ 새 대화</button>
         </nav>
         <div id="token-meter" class="token-meter hidden">
@@ -301,6 +302,48 @@
         <div id="view-lounge" class="view hidden">
           <div class="lounge">
             <div id="areas" class="areas"></div>
+          </div>
+        </div>
+
+        <div id="view-shop" class="view hidden">
+          <div class="lounge">
+            <div class="panel flat shop-head">
+              <div class="panel-head">
+                <h2>내 유대포인트 🌿</h2>
+                <span id="chat-shop-points" class="cap-badge">100 P</span>
+              </div>
+              <p class="mem-sub">대화 케미·학습·친구 초대로 모은 비금전 유대포인트로 코스튬과 테마를 교환해요.</p>
+              <div class="shop-perks">
+                <button type="button" class="btn ghost" id="chat-mascot-toggle">🐾 원래 마스코트 모드 켜기 (Lv.1~ 무료)</button>
+                <button type="button" class="btn primary" id="chat-invite-btn">🔗 친구 초대 (+100 P · 잠옷 우디 해금)</button>
+              </div>
+            </div>
+            <div class="panel flat">
+              <div class="panel-head">
+                <h2>유대포인트 코스튬 상점</h2>
+                <span class="cap-badge">실장착 4종</span>
+              </div>
+              <p class="mem-sub">케미 레벨 달성 시 무료 해금, 또는 유대포인트로 미리 입혀줄 수 있어요.</p>
+              <div id="chat-costume-grid" class="costume-grid"></div>
+            </div>
+            <div class="panel flat">
+              <div class="panel-head"><h2>채팅방 테마 · 에너지 회복</h2></div>
+              <div id="chat-shop-etc" class="shop-list"></div>
+            </div>
+            <div class="panel flat">
+              <div class="panel-head">
+                <h2>메이트 유대감(케미)</h2>
+                <span class="demo-pill">🧪 발표·시연용</span>
+              </div>
+              <div class="demo-chemi-bar">
+                <button type="button" class="demo-chemi-btn" data-chemi-all-delta="20">전체 +20</button>
+                <button type="button" class="demo-chemi-btn" data-chemi-all-score="20">Lv.2 (20)</button>
+                <button type="button" class="demo-chemi-btn" data-chemi-all-score="50">Lv.3 (50)</button>
+                <button type="button" class="demo-chemi-btn" data-chemi-all-score="80">Lv.4 (80)</button>
+                <button type="button" class="demo-chemi-btn reset" data-chemi-all-score="0">초기화</button>
+              </div>
+            </div>
+            <p class="demo-note">현금 충전·환전·확률 뽑기(가챠)가 없는 앱 내 꾸미기 전용 유대포인트예요.<br>금융상품 가입·대출 실행에는 적립되지 않아요.</p>
           </div>
         </div>
       </div>
@@ -392,6 +435,6 @@
 
     <div id="toast" class="toast hidden"></div>
   </div>
-  <script src="/app.js?v=7"></script>
+  <script src="/app.js?v=8"></script>
 </body>
 </html>

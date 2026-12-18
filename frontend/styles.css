@@ -168,10 +168,10 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .ob-foot { font-size: 12px; color: var(--muted); text-align: center; margin-top: 22px; }
 
 .main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-.line-tabs { display: flex; gap: 22px; padding: 0 18px; border-bottom: 1px solid var(--line); }
-.tab { padding: 12px 0; font-size: 15px; color: var(--muted); border-bottom: 2.5px solid transparent; }
+.line-tabs { display: flex; gap: 13px; padding: 0 14px; border-bottom: 1px solid var(--line); }
+.tab { padding: 11px 0; font-size: 13.5px; color: var(--muted); border-bottom: 2.5px solid transparent; white-space: nowrap; }
 .tab.active { color: var(--ink); font-weight: 800; border-bottom-color: var(--ink); }
-.new-context { margin-left: auto; align-self: center; font-size: 12.5px; font-weight: 700; color: var(--sub); background: var(--pill); border-radius: 99px; padding: 6px 11px; }
+.new-context { margin-left: auto; align-self: center; font-size: 11.5px; font-weight: 700; color: var(--sub); background: var(--pill); border-radius: 99px; padding: 5px 9px; white-space: nowrap; }
 .token-meter { padding: 7px 14px 8px; background: #fff; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 5px; }
 .tm-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--sub); font-weight: 700; }
 .tm-delta { font-size: 11px; color: var(--mint-deep); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -340,6 +340,20 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
   border-radius: 99px; border: 1px solid #cbd5e1; background: #fff; color: var(--sub); cursor: pointer;
 }
 .j-adv-btn:hover { border-color: var(--mint); color: var(--mint-deep); }
+
+/* 대화 화면 내부 '상점' 탭 코스튬 2x2 비주얼 그리드 */
+.costume-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 8px; }
+.costume-card {
+  display: flex; flex-direction: column; align-items: center; text-align: center; gap: 5px;
+  padding: 11px 9px; border-radius: 15px; background: #fafdfd; border: 1.5px solid #dcebe7;
+  transition: border-color .15s, box-shadow .15s;
+}
+.costume-card.on { border-color: var(--mint); background: #effcf9; box-shadow: 0 4px 12px rgba(0, 180, 152, .12); }
+.costume-img { width: 88px; height: 88px; border-radius: 18px; object-fit: cover; border: 2px solid #fff; box-shadow: 0 4px 10px rgba(0, 0, 0, .08); background: #fff; }
+.costume-name { font-size: 13px; color: var(--ink); line-height: 1.25; }
+.costume-meta { font-size: 10.5px; font-weight: 700; color: var(--mint-deep); }
+.costume-card .shop-prog-track { width: 100%; }
+.costume-btn { width: 100%; margin-top: 2px; padding: 6px 8px; }
 .areas { display: grid; gap: 10px; }
 .area { background: #fff; border-radius: 18px; padding: 14px; border: 1.5px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
 .area-head { display: flex; gap: 10px; align-items: center; text-align: left; }

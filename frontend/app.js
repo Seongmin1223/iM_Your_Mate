@@ -3,7 +3,7 @@
 // 대화는 /api/chat/stream (SSE) 으로 받아 typing → bridge → typing → turn 순서로 그린다.
 
 const $ = (sel) => document.querySelector(sel);
-const ASSET_VER = "v=7";
+const ASSET_VER = "v=8";
 const COSTUME_MAP = {
   costume_dandi_santa:     { char: "dandi",      kit: "dandi_santa",     moods: ["happy", "comfort", "alert", "panic", "proud"] },
   costume_ttokdi_hanbok:   { char: "ttokdi",     kit: "ttokdi_hanbok",   moods: ["happy", "think", "strict", "cheer", "comfort"] },
@@ -167,6 +167,8 @@ function bindAppShell() {
   $("#perk-toggle").onclick = toggleImPerk;
   $("#invite-btn").onclick = inviteFriend;
   $("#mascot-toggle").onclick = toggleMascotMode;
+  $("#chat-invite-btn").onclick = inviteFriend;
+  $("#chat-mascot-toggle").onclick = toggleMascotMode;
   $("#wh-hello-btn").onclick = () => {
     hideWelcomeHero();
     send({ message: "안녕!" }, "안녕!");
@@ -443,7 +445,9 @@ function showView(name) {
   $("#view-chat").classList.toggle("hidden", name !== "chat");
   $("#view-board").classList.toggle("hidden", name !== "board");
   $("#view-lounge").classList.toggle("hidden", name !== "lounge");
+  $("#view-shop").classList.toggle("hidden", name !== "shop");
   if (name === "board") refreshBoard();
+  if (name === "shop") refreshShop();
 }
 
 function divider() { push(el("div", "divider", "여기부터 새 대화")); }
@@ -1055,22 +1059,33 @@ function applyShopData(data) {
   applyShopVisuals();
   renderQuota();
 
-  $("#shop-points").textContent = `${data.leaves}잎`;
+  const ptsTxt = `${data.leaves} P`;
+  $("#shop-points").textContent = ptsTxt;
+  const chatPts = $("#chat-shop-points");
+  if (chatPts) chatPts.textContent = ptsTxt;
   $("#perk-toggle").textContent = data.im_perk_active
     ? "🌟 iM 주거래 우대 적용 중 (에너지 2배)"
     : "🌟 iM 주거래 우대 체험 (에너지 2배)";
   $("#perk-toggle").classList.toggle("perk-on", data.im_perk_active);
-  const mBtn = $("#mascot-toggle");
-  if (mBtn) {
-    mBtn.textContent = S.mascotMode
-      ? "🐾 원래 마스코트 모드 적용 중 (클릭해 인간화로)"
-      : "🐾 원래 마스코트 모드 켜기 (Lv.1~ 무료)";
+  const mascotTxt = S.mascotMode
+    ? "🐾 원래 마스코트 모드 적용 중 (클릭해 인간화로)"
+    : "🐾 원래 마스코트 모드 켜기 (Lv.1~ 무료)";
+  ["#mascot-toggle", "#chat-mascot-toggle"].forEach((sel) => {
+    const mBtn = $(sel);
+    if (!mBtn) return;
+    mBtn.textContent = mascotTxt;
     mBtn.classList.toggle("perk-on", S.mascotMode);
-  }
+  });
 
-  const box = $("#shop-list");
-  box.innerHTML = "";
-  data.items.forEach((it) => {
+  const makeBtnLabel = (it) => (
+    it.kind === "energy" ? `${it.price} P 선물`
+      : it.equipped ? "착용 중"
+      : it.owned ? "착용하기"
+      : it.price === 0 ? `케미 ${it.chemi_required} · 초대 ${it.invite_required}`
+      : `${it.price} P 교환`
+  );
+
+  const buildShopRow = (it) => {
     const row = el("div", `shop-item${it.equipped ? " on" : ""}`);
     if (it.kind === "costume" && it.asset_key) {
       row.appendChild(img(`/assets/costumes/${it.asset_key}/avatar.jpg?${ASSET_VER}`, "shop-thumb"));
@@ -1094,22 +1109,68 @@ function applyShopData(data) {
       prog.appendChild(track);
       info.appendChild(prog);
     }
-    const btnLabel = it.kind === "energy" ? `${it.price}잎 선물`
-      : it.equipped ? "착용 중"
-      : it.owned ? "착용하기"
-      : it.price === 0 ? `케미 ${it.chemi_required} · 초대 ${it.invite_required}`
-      : `${it.price}잎 조기 교환`;
-    const btn = el("button", `shop-btn${it.equipped ? " on" : ""}`, btnLabel);
+    const btn = el("button", `shop-btn${it.equipped ? " on" : ""}`, makeBtnLabel(it));
     btn.onclick = () => useShopItem(it.id);
     row.append(info, btn);
-    box.appendChild(row);
-  });
+    return row;
+  };
+
+  const box = $("#shop-list");
+  if (box) {
+    box.innerHTML = "";
+    data.items.forEach((it) => box.appendChild(buildShopRow(it)));
+  }
+
+  const cGrid = $("#chat-costume-grid");
+  if (cGrid) {
+    cGrid.innerHTML = "";
+    data.items.filter((it) => it.kind === "costume").forEach((it) => {
+      const card = el("div", `costume-card${it.equipped ? " on" : ""}`);
+      if (it.asset_key) {
+        card.appendChild(img(`/assets/costumes/${it.asset_key}/avatar.jpg?${ASSET_VER}`, "costume-img"));
+      }
+      card.append(
+        el("span", "mem-cat", it.badge),
+        el("b", "costume-name", it.name),
+      );
+      if (it.chemi_required > 0) {
+        const pct = Math.min(100, Math.round(((it.chemi_current || 0) / it.chemi_required) * 100));
+        card.appendChild(el("span", "costume-meta", it.chemi_unlocked
+          ? "🎉 케미 무료 해금!"
+          : `케미 ${it.chemi_current || 0}/${it.chemi_required}`));
+        const track = el("div", "shop-prog-track");
+        const fill = el("i");
+        fill.style.width = `${pct}%`;
+        track.appendChild(fill);
+        card.appendChild(track);
+      }
+      const btn = el("button", `shop-btn costume-btn${it.equipped ? " on" : ""}`, makeBtnLabel(it));
+      btn.onclick = () => useShopItem(it.id);
+      card.appendChild(btn);
+      cGrid.appendChild(card);
+    });
+  }
+
+  const etcBox = $("#chat-shop-etc");
+  if (etcBox) {
+    etcBox.innerHTML = "";
+    data.items.filter((it) => it.kind !== "costume").forEach((it) => etcBox.appendChild(buildShopRow(it)));
+  }
 }
 
 async function toggleMascotMode() {
   if (!S.session) {
     S.mascotMode = !S.mascotMode;
     applyShopVisuals();
+    const mascotTxt = S.mascotMode
+      ? "🐾 원래 마스코트 모드 적용 중 (클릭해 인간화로)"
+      : "🐾 원래 마스코트 모드 켜기 (Lv.1~ 무료)";
+    ["#mascot-toggle", "#chat-mascot-toggle"].forEach((sel) => {
+      const mBtn = $(sel);
+      if (!mBtn) return;
+      mBtn.textContent = mascotTxt;
+      mBtn.classList.toggle("perk-on", S.mascotMode);
+    });
     toast(S.mascotMode ? "🐾 원래 마스코트 모드로 전환했어요!" : "🧑 인간화 메이트 모드로 돌아왔어요.");
     return;
   }
@@ -1122,9 +1183,31 @@ async function toggleMascotMode() {
 
 function renderShopEmpty() {
   const box = $("#shop-list");
-  if (!box) return;
-  box.innerHTML = "";
-  box.appendChild(el("div", "muted", "먼저 메이트와 대화를 시작하면 꾸미기 상점이 열려요."));
+  if (box) {
+    box.innerHTML = "";
+    box.appendChild(el("div", "muted", "먼저 메이트와 대화를 시작하면 유대포인트 상점이 열려요."));
+  }
+  const cGrid = $("#chat-costume-grid");
+  if (cGrid) {
+    cGrid.innerHTML = "";
+    const wrap = el("div", "muted");
+    wrap.style.gridColumn = "1 / -1";
+    wrap.style.textAlign = "center";
+    wrap.style.padding = "10px 4px";
+    wrap.appendChild(el("div", "", "메이트에게 먼저 인사하면 시작 보너스 100 P와 함께 코스튬 상점이 열려요!"));
+    const startBtn = el("button", "btn primary", "👋 안녕! 인사하고 100 P 받기");
+    startBtn.type = "button";
+    startBtn.style.marginTop = "10px";
+    startBtn.onclick = () => {
+      showView("chat");
+      hideWelcomeHero();
+      send({ message: "안녕!" }, "안녕!");
+    };
+    wrap.appendChild(startBtn);
+    cGrid.appendChild(wrap);
+  }
+  const etcBox = $("#chat-shop-etc");
+  if (etcBox) etcBox.innerHTML = "";
 }
 
 async function useShopItem(itemId) {
@@ -1149,7 +1232,7 @@ async function inviteFriend() {
   if (!S.session) { toast("먼저 메이트와 대화를 시작해 보세요"); return; }
   const res = await fetch(`/api/sessions/${S.session}/share`, { method: "POST" });
   if (!res.ok) return;
-  toast("🎉 친구 초대 완료! +100잎 적립 & 한정 코스튬이 해금됐어요");
+  toast("🎉 친구 초대 완료! +100 P 적립 & 잠옷 우디가 해금됐어요");
   await refreshShop();
 }
 
