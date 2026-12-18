@@ -98,29 +98,58 @@ def _extract_recipient(text: str) -> str | None:
     return None
 
 
-def _extract_amount(text: str) -> str | None:
+def _extract_amount_krw(text: str) -> int | None:
     s = text or ""
     if m := _AMT_MIXED_RE.search(s):
         man = int(m.group(1))
         cheon = int(m.group(2)) if m.group(2) else 0
-        return f"{man * 10_000 + cheon * 1_000:,}원"
+        return man * 10_000 + cheon * 1_000
     if m := _AMT_KRW_NUM_RE.search(s):
-        return f"{int(m.group(1).replace(',', '')):,}원"
+        return int(m.group(1).replace(",", ""))
     if m := _AMT_CHEON_RE.search(s):
-        return f"{int(m.group(1)) * 1_000:,}원"
+        return int(m.group(1)) * 1_000
     for phrase, krw in _SPOKEN_AMOUNTS:
         if phrase in s:
-            return f"{krw:,}원"
+            return krw
     return None
 
 
-_TRANSFER_ACT_RE = re.compile(r"(보내\s*줘|보내줄래|보내자|보낼래|송금해|송금할|이체해|이체할|부쳐\s*줘|부쳐줄래|입금해\s*줘)")
+def _extract_amount(text: str) -> str | None:
+    krw = _extract_amount_krw(text)
+    return f"{krw:,}원" if krw is not None else None
+
+
+def _extract_split_info(text: str) -> tuple[int, int, str] | None:
+    """'8만원 4명이서 n빵' / '6만원 3명 더치페이' → (인원, 1인당 원, 포맷 문자열)."""
+    s = text or ""
+    if not re.search(r"(n빵|엔빵|더치페이|나눠|분할|정산)", s, re.I):
+        return None
+    total = _extract_amount_krw(s)
+    m_cnt = _MEMBER_COUNT_RE.search(s)
+    if total and m_cnt:
+        cnt = int(m_cnt.group(1))
+        if 2 <= cnt <= 30:
+            each = round(total / cnt / 100) * 100 if total >= 1000 else total // cnt
+            return cnt, each, f"{each:,}원"
+    return None
+
+
+_DAY_OF_MONTH_RE = re.compile(r"(?:매달|매월)?\s*(\d{1,2})\s*일")
+_TRANSFER_ACT_RE = re.compile(r"(보내\s*줘|보내줄래|보내자|보낼래|송금해|송금할|이체해|이체할|부쳐\s*줘|부쳐줄래|입금해\s*줘|내\s*줘|납부해)")
 _TRANSFER_REPLY_RE = re.compile(r"(송금\s*화면|이체\s*화면|퀵이체|바로\s*보낼|이체\s*진행)")
-_EBOX_ACT_RE = re.compile(r"(비상금박스|참았음).{0,16}(넣어|저축|옮겨|보내|저장)")
+_RENT_BILL_RE = re.compile(r"(월세|관리비|공과금|전기세|가스비|수도세)")
+_DUTCH_ACT_RE = re.compile(r"(n빵|엔빵|더치페이)", re.I)
+_EBOX_ACT_RE = re.compile(
+    r"(비상금박스|참았음|비상금|통장\s*쪼개|쪼개\s*줘|빼놔\s*줘|짠테크).{0,18}(넣어|저축|옮겨|보내|저장|모아|쪼개|빼놔)?"
+    r"|(?:커피|배달|야식|치킨|택시|쇼핑).{0,14}(?:참았|안\s*먹|안\s*시켰|안\s*샀|아꼈)"
+)
 _FILL_ACT_RE = re.compile(r"(잔액|부족분).{0,10}(채워|옮겨|가져와)")
-_MOIM_ACT_RE = re.compile(r"(모임통장|회비).{0,12}(정산|만들|개설|걷어|보내)")
+_MOIM_ACT_RE = re.compile(r"(모임통장|데이트통장|회비).{0,12}(정산|만들|개설|걷어|보내)")
 _FX_ACT_RE = re.compile(r"(환전해|환전할|엔화\s*바꿔|달러\s*바꿔)")
-_GOAL_ACT_RE = re.compile(r"(목표\s*적금|저축\s*목표).{0,10}(설정|만들|등록|시작)")
+_GOAL_ACT_RE = re.compile(
+    r"(목표\s*적금|저축\s*목표).{0,10}(설정|만들|등록|시작)"
+    r"|(?:매달|매월|월급날).{0,16}(?:자동이체|적금|저축|넣어).{0,8}(?:걸어|설정|등록|해\s*줘|해줘)?"
+)
 _JEONSE_ACT_RE = re.compile(r"(전세대출|무방문전세).{0,12}(신청|사전\s*입력|초안|진행)")
 _COLLAT_ACT_RE = re.compile(r"(예담대|예적금담보).{0,12}(신청|사전\s*입력|초안|진행)")
 
@@ -131,24 +160,56 @@ def infer_action_tool(user_text: str, reply_text: str = "") -> ToolCall | None:
     r = (reply_text or "").strip()
     if not u:
         return None
-    if _EBOX_ACT_RE.search(u):
+    if _GOAL_ACT_RE.search(u):
         amt = _extract_amount(u)
+        day_m = _DAY_OF_MONTH_RE.search(u)
+        day_s = f"매달 {day_m.group(1)}일 " if day_m else ""
         return ToolCall(
-            name="emergency_box_save",
-            summary=f"비상금박스 {amt or '참았음'} 저축 사전 입력",
+            name="set_goal",
+            summary=f"{day_s}{amt or '목표'} 적금·자동이체 사전 입력",
             requires_confirmation=True,
         )
+    if _EBOX_ACT_RE.search(u):
+        amt = _extract_amount(u)
+        if "쪼개" in u or "월급" in u:
+            lbl = f"월급 통장 쪼개기 · 비상금 {amt or '300,000원'} 저축"
+        elif any(k in u for k in ("커피", "배달", "야식", "치킨", "택시", "참았")):
+            lbl = f"짠테크 참았음 저축 {amt or '10,000원'} → 비상금박스"
+        else:
+            lbl = f"비상금박스 {amt or '참았음'} 저축 사전 입력"
+        return ToolCall(name="emergency_box_save", summary=lbl, requires_confirmation=True)
     if _FILL_ACT_RE.search(u):
         return ToolCall(
             name="balance_fill",
             summary="오픈뱅킹 잔액 채우기 사전 입력",
             requires_confirmation=True,
         )
-    if _TRANSFER_ACT_RE.search(u) or (_TRANSFER_REPLY_RE.search(r) and (_extract_recipient(u) or _extract_amount(u))):
+    if split := _extract_split_info(u):
+        cnt, _, each_str = split
+        return ToolCall(
+            name="quick_transfer",
+            summary=f"{cnt}명 N빵 정산 · 1인 {each_str} 원탭 퀵이체",
+            requires_confirmation=True,
+        )
+    if _DUTCH_ACT_RE.search(u) and not _MOIM_ACT_RE.search(u):
+        amt = _extract_amount(u)
+        return ToolCall(
+            name="quick_transfer",
+            summary=f"더치페이 정산 {amt or ''} 원탭 퀵이체".replace("  ", " "),
+            requires_confirmation=True,
+        )
+    if _MOIM_ACT_RE.search(u):
+        return ToolCall(name="moim_account", summary="AI 모임통장 · 회비 정산 사전 입력", requires_confirmation=True)
+    if _TRANSFER_ACT_RE.search(u) or (_TRANSFER_REPLY_RE.search(r) and (_extract_recipient(u) or _extract_amount(u) or _RENT_BILL_RE.search(u))):
         recip = _extract_recipient(u)
         amt = _extract_amount(u)
+        bill_m = _RENT_BILL_RE.search(u)
+        if bill_m and not recip:
+            recip = "집주인" if bill_m.group(1) == "월세" else f"{bill_m.group(1)} 납부처"
         if recip and amt:
             summary = f"{recip}에게 {amt} 원탭 퀵이체 (본인 확인 후 실행)"
+        elif bill_m:
+            summary = f"{bill_m.group(1)} {amt or ''} 원탭 퀵이체 (본인 확인 후 실행)".replace("  ", " ")
         elif amt:
             summary = f"{amt} 원탭 퀵이체 (받는 분·금액 확인)"
         elif recip:
@@ -156,12 +217,8 @@ def infer_action_tool(user_text: str, reply_text: str = "") -> ToolCall | None:
         else:
             summary = "원탭 퀵이체 사전 입력 (받는 분·금액 확인)"
         return ToolCall(name="quick_transfer", summary=summary, requires_confirmation=True)
-    if _MOIM_ACT_RE.search(u):
-        return ToolCall(name="moim_account", summary="AI 모임통장 · 회비 정산 사전 입력", requires_confirmation=True)
     if _FX_ACT_RE.search(u):
         return ToolCall(name="fx_exchange", summary="비대면 우대 외화 환전 사전 입력", requires_confirmation=True)
-    if _GOAL_ACT_RE.search(u):
-        return ToolCall(name="set_goal", summary="목표 적금 · 자동이체 사전 입력", requires_confirmation=True)
     if _JEONSE_ACT_RE.search(u):
         return ToolCall(name="jeonse_loan_apply", summary="iM 무방문전세대출 사전 입력 초안", requires_confirmation=True)
     if _COLLAT_ACT_RE.search(u):
@@ -234,6 +291,9 @@ def build_prefill(
 
     if tool_name == "quick_transfer":
         recip_name = _extract_recipient(user_text)
+        bill_m = _RENT_BILL_RE.search(user_text or "")
+        split_info = _extract_split_info(user_text)
+        rent_note = _find_note(memory_notes, "housing.rent_amount", ("월세", "rent"))
         recip_sugs = [
             _s("엄마", "최근 자주 이체한 계좌 (목업)", "mock_bank", "최근 이체"),
             _s("집주인", "월세 정기 이체 대상 (목업)", "mock_bank", "정기 이체"),
@@ -241,6 +301,11 @@ def build_prefill(
         ]
         if recip_name:
             recipient = _f("recipient", "받는 분", recip_name, "chat_context", "대화 맥락", suggestions=recip_sugs)
+        elif bill_m:
+            b_recip = "집주인" if bill_m.group(1) == "월세" else f"{bill_m.group(1)} 납부 계좌"
+            recipient = _f("recipient", "받는 분", b_recip, "chat_context", "대화 맥락", suggestions=recip_sugs)
+        elif split_info or _DUTCH_ACT_RE.search(user_text or ""):
+            recipient = _f("recipient", "받는 분", "정산 친구 (직접 선택)", "chat_context", "대화 맥락", suggestions=recip_sugs)
         elif "schedule.event" in mem:
             recipient = _f("recipient", "받는 분", "결혼식 친구 (직접 확인)", "memory_note", "기억 노트", suggestions=recip_sugs)
         else:
@@ -252,18 +317,35 @@ def build_prefill(
             _s("50,000원", "용돈 · 축의금 기본", "mock_bank", "빠른 선택"),
             _s("100,000원", "생활비 · 경조사", "mock_bank", "빠른 선택"),
         ]
-        if chat_amt:
+        if split_info:
+            cnt, _, each_str = split_info
+            amount = _f("amount", "송금 금액", each_str, "chat_context", f"{cnt}명 N빵 계산", suggestions=amt_sugs)
+        elif chat_amt:
             amount = _f("amount", "송금 금액", chat_amt, "chat_context", "대화 맥락", suggestions=amt_sugs)
+        elif bill_m and bill_m.group(1) == "월세" and rent_note:
+            amount = _f("amount", "송금 금액", _note_val(rent_note), "memory_note", "기억 노트", suggestions=amt_sugs)
         elif "amount" in sl:
             amount = _f("amount", "송금 금액", sl["amount"], "trigger_slot", "알림 조건", suggestions=amt_sugs)
         else:
             amount = _f("amount", "송금 금액", "50,000원", "mock_bank", "기본 추천", suggestions=amt_sugs)
 
         is_parent = recip_name in ("엄마", "어머니", "아빠", "아버지", "부모님")
-        memo_val = sl.get("memo") or (
-            "결혼 진심으로 축하해!" if ("축의금" in user_text or "schedule.event" in mem)
-            else ("사랑해요 ♥" if is_parent else "메이트 퀵이체")
-        )
+        if sl.get("memo"):
+            memo_val = sl["memo"]
+        elif "조의금" in user_text or "부조금" in user_text:
+            memo_val = "삼가 고인의 명복을 빕니다"
+        elif "축의금" in user_text or "schedule.event" in mem:
+            memo_val = "결혼 진심으로 축하해!"
+        elif "생신" in user_text or "생일" in user_text:
+            memo_val = "생신 축하드려요 🎂" if is_parent else "생일 축하해 🎂"
+        elif bill_m:
+            memo_val = f"{bill_m.group(1)} 입금"
+        elif split_info or _DUTCH_ACT_RE.search(user_text or ""):
+            memo_val = "N빵 정산"
+        elif is_parent:
+            memo_val = "사랑해요 ♥"
+        else:
+            memo_val = "메이트 퀵이체"
         memo_src = "trigger_slot" if "memo" in sl else ("memory_note" if "schedule.event" in mem else "chat_context")
         memo_lbl = {"trigger_slot": "알림 조건", "memory_note": "기억 노트", "chat_context": "대화 맥락"}[memo_src]
         return PrefillPayload(
@@ -298,7 +380,15 @@ def build_prefill(
         )
 
     if tool_name == "emergency_box_save":
-        amt = chat_amt or "180,000원"
+        is_split = ("쪼개" in user_text or "월급" in user_text)
+        is_coffee = any(k in user_text for k in ("커피", "카페"))
+        is_delivery = any(k in user_text for k in ("배달", "야식", "치킨"))
+        default_amt = "300,000원" if is_split else ("5,000원" if is_coffee else ("20,000원" if is_delivery else "180,000원"))
+        amt = chat_amt or default_amt
+        memo_txt = (
+            "월급 통장 쪼개기 · 비상금" if is_split
+            else ("커피 참았음 저축 ☕" if is_coffee else ("배달 참았음 저축" if is_delivery else "참았음 저축"))
+        )
         return PrefillPayload(
             title="비상금박스 '참았음 저축' 사전 입력",
             fields=[
@@ -308,7 +398,7 @@ def build_prefill(
                    "mock_bank", "iM계좌(목업)"),
                 _f("amount", "저축 금액", amt, "chat_context" if chat_amt else "mock_bank",
                    "대화 맥락" if chat_amt else "기본 추천"),
-                _f("memo", "저축 메모", "참았음 저축", "chat_context", "대화 맥락"),
+                _f("memo", "저축 메모", memo_txt, "chat_context", "대화 맥락"),
             ],
         )
 
@@ -336,18 +426,21 @@ def build_prefill(
 
     if tool_name == "set_goal":
         goal_note = mem.get("goal.saving_target")
-        target_val = goal_note.value if goal_note else (chat_amt or "6개월 / 300만 원")
-        target_src = "memory_note" if goal_note else ("chat_context" if chat_amt else "mock_bank")
+        target_val = chat_amt or (goal_note.value if goal_note else "6개월 / 300만 원")
+        target_src = "chat_context" if chat_amt else ("memory_note" if goal_note else "mock_bank")
         target_lbl = {"memory_note": "기억 노트", "chat_context": "대화 맥락", "mock_bank": "기본 추천"}[target_src]
         payday_note = mem.get("schedule.payday")
+        day_m = _DAY_OF_MONTH_RE.search(user_text or "")
+        day_val = f"매달 {day_m.group(1)}일" if day_m else (payday_note.value if payday_note else "매달 25일 (급여일 다음 날 권장)")
+        day_src = "chat_context" if day_m else ("memory_note" if payday_note else "mock_bank")
+        day_lbl = {"chat_context": "대화 맥락", "memory_note": "기억 노트", "mock_bank": "기본 추천"}[day_src]
         return PrefillPayload(
             title="목표 적금 설정 사전 입력",
             fields=[
                 _f("product", "추천 구조", bank.savings_product, "mock_bank", "iM계좌(목업)"),
                 _f("from_account", "자동이체 계좌", bank.main_account, "mock_bank", "iM계좌(목업)"),
                 _f("target", "목표 기간·금액", target_val, target_src, target_lbl),
-                _f("transfer_day", "자동이체 희망일", payday_note.value if payday_note else "매달 25일 (급여일 다음 날 권장)",
-                   "memory_note" if payday_note else "mock_bank", "기억 노트" if payday_note else "기본 추천"),
+                _f("transfer_day", "자동이체 희망일", day_val, day_src, day_lbl),
             ],
         )
 

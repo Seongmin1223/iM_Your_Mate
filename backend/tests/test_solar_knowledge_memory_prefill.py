@@ -365,7 +365,7 @@ def test_mate_shop_theme_costume_invite_and_im_perk(client):
     shop = client.get(f"/api/sessions/{sid}/shop").json()
     assert shop["leaves"] >= 100 and len(shop["items"]) == 8
     assert shop["mascot_mode"] is False
-    assert shop["expression_unlocks"]["woody"]["unlocked_count"] == 7  # Lv.1: sleepy·melt 2종 잠금
+    assert shop["expression_unlocks"]["woody"]["unlocked_count"] == 12  # Lv.1: sleepy·melt 2종 잠금
 
     # 금소법 준수: 사전 입력(금융거래) 확인은 민트 잎을 적립하지 않는다
     client.post(f"/api/sessions/{sid}/prefill/confirm")
@@ -429,14 +429,14 @@ def test_demo_chemi_boost_unlocks_costumes_expressions_and_memory_slots(client):
     # 1) 발표용 버튼: 단디 +20 → Lv.2 달성(졸림 표정 + 산타 단디 무료 해금)
     b1 = client.post(f"/api/sessions/{sid}/demo/chemi", json={"character": "dandi", "delta": 20}).json()
     assert b1["chemi"]["dandi"] >= 20
-    assert b1["expression_unlocks"]["dandi"]["unlocked_count"] == 9  # sleepy 해금, melt 아직 잠금
+    assert b1["expression_unlocks"]["dandi"]["unlocked_count"] == 14  # sleepy 해금, melt 아직 잠금
     santa = next(i for i in b1["items"] if i["id"] == "costume_dandi_santa")
     assert santa["owned"] is True and santa["chemi_unlocked"] is True
 
     # 2) 발표용 버튼: 전체 Lv.3(50점) → 전체 코스튬 해금 + 기억 노트 16칸 확장
     b2 = client.post(f"/api/sessions/{sid}/demo/chemi", json={"character": "all", "score": 50}).json()
     assert b2["memory_limit"] == 16
-    assert b2["expression_unlocks"]["dandi"]["unlocked_count"] == 10  # melt 까지 전체 해금
+    assert b2["expression_unlocks"]["dandi"]["unlocked_count"] == 15  # melt 까지 전체 해금
     assert all(i["owned"] is True for i in b2["items"] if i["kind"] == "costume")
 
     # 3) Lv.4(80점) → 기억 노트 20칸 확장, 0점 초기화 → 다시 12칸
@@ -790,4 +790,43 @@ def test_quick_transfer_natural_korean_mom_manwon_attaches_tool_and_prefill(clie
     assert tc3 is not None and tc3["name"] == "emergency_box_save"
     f3 = {f["label"]: f["value"] for f in tc3["prefill"]["fields"]}
     assert f3["저축 금액"] == "50,000원"
+
+
+def test_expanded_daily_banking_patterns_dutch_coffee_split_rent_and_autodebit(client):
+    # 1) N빵 자동 분할 계산: 8만원 / 4명 = 20,000원
+    r_n = client.post("/api/chat", json={"daily_mate": "dandi", "message": "방금 밥값 8만원 4명이서 n빵해줘"}).json()
+    sid = r_n["session_id"]
+    assert r_n["route"]["domain"] == "daily_money"
+    tc_n = r_n["turn"]["tool_call"]
+    assert tc_n and tc_n["name"] == "quick_transfer"
+    fn = {f["label"]: f["value"] for f in tc_n["prefill"]["fields"]}
+    assert fn["송금 금액"] == "20,000원" and fn["받는 분 통장 표기"] == "N빵 정산"
+
+    # 2) 커피 참았음 짠테크 저축 → 비상금박스 5,000원 + 커피 메모
+    r_c = client.post("/api/chat", json={"session_id": sid, "message": "오늘 커피 참았어 5천원 저축해줘"}).json()
+    tc_c = r_c["turn"]["tool_call"]
+    assert tc_c and tc_c["name"] == "emergency_box_save"
+    fc = {f["label"]: f["value"] for f in tc_c["prefill"]["fields"]}
+    assert fc["저축 금액"] == "5,000원" and "커피" in fc["저축 메모"]
+
+    # 3) 월급 통장 쪼개기 → 비상금박스 300,000원
+    r_s = client.post("/api/chat", json={"session_id": sid, "message": "월급 들어왔는데 30만원 비상금으로 쪼개줘"}).json()
+    tc_s = r_s["turn"]["tool_call"]
+    assert tc_s and tc_s["name"] == "emergency_box_save"
+    fs = {f["label"]: f["value"] for f in tc_s["prefill"]["fields"]}
+    assert fs["저축 금액"] == "300,000원" and "쪼개기" in fs["저축 메모"]
+
+    # 4) 월세 보내기 → 집주인 + 월세 입금 메모
+    r_r = client.post("/api/chat", json={"session_id": sid, "message": "집주인한테 월세 50만원 보내줘"}).json()
+    tc_r = r_r["turn"]["tool_call"]
+    assert tc_r and tc_r["name"] == "quick_transfer"
+    fr = {f["label"]: f["value"] for f in tc_r["prefill"]["fields"]}
+    assert fr["받는 분"] == "집주인" and fr["송금 금액"] == "500,000원" and "월세" in fr["받는 분 통장 표기"]
+
+    # 5) 매달 25일 자동이체 걸어줘 → set_goal(300,000원, 매달 25일)
+    r_a = client.post("/api/chat", json={"session_id": sid, "message": "매달 25일에 30만원 자동이체 걸어줘"}).json()
+    tc_a = r_a["turn"]["tool_call"]
+    assert tc_a and tc_a["name"] == "set_goal"
+    fa = {f["label"]: f["value"] for f in tc_a["prefill"]["fields"]}
+    assert fa["목표 기간·금액"] == "300,000원" and fa["자동이체 희망일"] == "매달 25일"
 

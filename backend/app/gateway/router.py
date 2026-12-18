@@ -50,20 +50,26 @@ KEYWORDS: dict[str, tuple[Domain, float]] = {
     "문자": (D.SECURITY, 1), "도장": (D.SECURITY, 1), "중개사": (D.SECURITY, 1),
     # 공통 일상 메이트가 직접 처리하는 생활 속 돈 문제
     "축의금": (D.DAILY_MONEY, 4), "조의금": (D.DAILY_MONEY, 4), "부조금": (D.DAILY_MONEY, 4), "더치페이": (D.DAILY_MONEY, 4),
-    "n빵": (D.DAILY_MONEY, 4), "살까": (D.DAILY_MONEY, 4), "지를까": (D.DAILY_MONEY, 4), "경조사": (D.DAILY_MONEY, 3),
+    "n빵": (D.DAILY_MONEY, 4), "엔빵": (D.DAILY_MONEY, 4), "살까": (D.DAILY_MONEY, 4), "지를까": (D.DAILY_MONEY, 4), "경조사": (D.DAILY_MONEY, 3),
     "모임통장": (D.DAILY_MONEY, 3), "데이트통장": (D.DAILY_MONEY, 3), "회비": (D.DAILY_MONEY, 3), "정산": (D.DAILY_MONEY, 3),
     "자동이체": (D.DAILY_MONEY, 3), "고정비": (D.DAILY_MONEY, 3), "잔액": (D.DAILY_MONEY, 3), "통장 괜찮": (D.DAILY_MONEY, 4), "나가는데": (D.DAILY_MONEY, 2),
-    "사도 될까": (D.DAILY_MONEY, 3), "동호회": (D.DAILY_MONEY, 2), "용돈": (D.DAILY_MONEY, 2), "송금": (D.DAILY_MONEY, 3), "이체": (D.DAILY_MONEY, 3),
+    "사도 될까": (D.DAILY_MONEY, 3), "동호회": (D.DAILY_MONEY, 2), "용돈": (D.DAILY_MONEY, 3), "송금": (D.DAILY_MONEY, 3), "이체": (D.DAILY_MONEY, 3),
     "보내줘": (D.DAILY_MONEY, 3), "보내 줘": (D.DAILY_MONEY, 3), "부쳐줘": (D.DAILY_MONEY, 3), "부쳐 줘": (D.DAILY_MONEY, 3),
-    "입금해": (D.DAILY_MONEY, 3), "비상금박스": (D.DAILY_MONEY, 3), "참았음": (D.DAILY_MONEY, 3), "채워줘": (D.DAILY_MONEY, 3), "채워 줘": (D.DAILY_MONEY, 3),
-    "충동": (D.DAILY_MONEY, 2), "생활비": (D.DAILY_MONEY, 2), "월급": (D.DAILY_MONEY, 1),
+    "입금해": (D.DAILY_MONEY, 3), "비상금박스": (D.DAILY_MONEY, 3), "참았음": (D.DAILY_MONEY, 3), "참았어": (D.DAILY_MONEY, 3),
+    "채워줘": (D.DAILY_MONEY, 3), "채워 줘": (D.DAILY_MONEY, 3), "통장 쪼개기": (D.DAILY_MONEY, 4), "쪼개줘": (D.DAILY_MONEY, 3),
+    "빼놔줘": (D.DAILY_MONEY, 3), "모아줘": (D.DAILY_MONEY, 3), "짠테크": (D.DAILY_MONEY, 3), "구독료": (D.DAILY_MONEY, 3),
+    "정기결제": (D.DAILY_MONEY, 3), "관리비": (D.DAILY_MONEY, 3), "공과금": (D.DAILY_MONEY, 3), "전기세": (D.DAILY_MONEY, 3), "가스비": (D.DAILY_MONEY, 3),
+    "충동": (D.DAILY_MONEY, 2), "생활비": (D.DAILY_MONEY, 2), "월급": (D.DAILY_MONEY, 2),
 }
 _KEYWORD_RE = re.compile("|".join(re.escape(k) for k in sorted(KEYWORDS, key=len, reverse=True)))
-# 키워드로 못 잡는 패턴형 신호 ('3박 4일' → 여행 예산, '엄마한테 만원 보내줘' → 일상 송금)
+# 키워드로 못 잡는 패턴형 신호 ('3박 4일' → 여행 예산, '엄마한테 만원 보내줘' / '월세 내줘' / '커피 참았어' → 일상 금융)
 PATTERNS: list[tuple[re.Pattern[str], Domain, float]] = [
     (re.compile(r"\d+\s*박\s*\d+\s*일"), D.SPENDING, 3),
     (re.compile(r"(?:한테|에게|께).{0,16}(?:보내|송금|이체|부쳐|입금)"), D.DAILY_MONEY, 4),
-    (re.compile(r"(?:만\s*원|천\s*원|\d[\d,]*\s*원).{0,10}(?:보내|송금|이체|부쳐|입금|넣어|저축)"), D.DAILY_MONEY, 3),
+    (re.compile(r"(?:만\s*원|천\s*원|\d[\d,]*\s*원).{0,12}(?:보내|송금|이체|부쳐|입금|넣어|저축|모아|빼놔|내줘)"), D.DAILY_MONEY, 3),
+    (re.compile(r"(?:월세|관리비|공과금|전기세|가스비|수도세).{0,10}(?:보내|이체|송금|내줘|납부|부쳐)"), D.DAILY_MONEY, 4),
+    (re.compile(r"(?:커피|배달|야식|치킨|택시|쇼핑).{0,12}(?:참았|안\s*먹|안\s*시켰|안\s*샀|아꼈)"), D.DAILY_MONEY, 4),
+    (re.compile(r"(?:매달|매월|월급날).{0,16}(?:자동이체|적금|저축|넣어|이체)"), D.DAILY_MONEY, 4),
 ]
 
 # 사기 단서 (계약 검증 키워드와 구분) + 이미 피해가 난 정황
