@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>iM your mate · 데모</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/styles.css?v=10">
 </head>
 <body>
   <div class="phone" id="phone">
@@ -106,13 +106,40 @@
     </section>
 
     <section id="screen-benefits" class="screen sub-page hidden">
-      <header class="subbar plain"><h1>혜택</h1></header>
+      <header class="subbar plain"><h1>혜택 · 꾸미기 상점</h1></header>
       <div class="sub-body">
-        <div class="panel flat">
-          <div class="panel-head"><h2>메이트 케미</h2></div>
-          <div id="chemi-list" class="chemi-list"></div>
+        <div class="panel flat shop-head">
+          <div class="panel-head">
+            <h2>내 유대포인트 🌿</h2>
+            <span id="shop-points" class="cap-badge">100 P</span>
+          </div>
+          <p class="mem-sub">대화·금융 학습·사기 스파링·친구 초대로 모은 비금전 유대포인트로 코스튬과 테마를 꾸며요.</p>
+          <div class="shop-perks">
+            <button class="btn ghost" id="perk-toggle">🌟 iM 주거래 우대 체험 (에너지 2배)</button>
+            <button class="btn primary" id="invite-btn">🔗 친구 초대 (+100 P · 잠옷 우디 해금)</button>
+            <button class="btn ghost" id="mascot-toggle">🐾 원래 마스코트 모드 켜기 (Lv.1~ 무료)</button>
+          </div>
+          <p class="perk-note">※ iM 주거래 우대는 입출금·생활거래 기준이며 <b>대출·투자 상품 실행은 우대 대상에서 제외</b>돼요.</p>
         </div>
-        <p class="demo-note">메이트와 대화할수록 케미가 쌓여요.</p>
+        <div class="panel flat">
+          <div class="panel-head"><h2>메이트 꾸미기 상점</h2></div>
+          <div id="shop-list" class="shop-list"></div>
+        </div>
+        <div class="panel flat">
+          <div class="panel-head">
+            <h2>메이트 케미</h2>
+            <span class="demo-pill">🧪 발표·시연용</span>
+          </div>
+          <div id="chemi-list" class="chemi-list"></div>
+          <div class="demo-chemi-bar">
+            <button type="button" class="demo-chemi-btn" data-chemi-all-delta="20">전체 +20</button>
+            <button type="button" class="demo-chemi-btn" data-chemi-all-score="20">Lv.2 (20)</button>
+            <button type="button" class="demo-chemi-btn" data-chemi-all-score="50">Lv.3 (50)</button>
+            <button type="button" class="demo-chemi-btn" data-chemi-all-score="80">Lv.4 (80)</button>
+            <button type="button" class="demo-chemi-btn reset" data-chemi-all-score="0">초기화</button>
+          </div>
+        </div>
+        <p class="demo-note">현금 충전·환전·외부 결제·확률 뽑기(가챠)가 없는 비금전 꾸미기 전용 리워드예요.<br>코스튬·표정은 대화 케미·유대포인트·친구 초대로만 해금되며 금융상품 가입·대출 실행에는 적립되지 않아요.</p>
       </div>
     </section>
 
@@ -130,6 +157,14 @@
             <button class="btn ghost" id="sub-reset">알림 기억 전체 초기화</button>
             <button class="btn ghost" id="demo-btn-2">🧪 시연용 상황 만들기</button>
           </div>
+        </div>
+        <h3 class="menu-title">내 기억 노트 <small>대화 원문과 분리 저장 · 개별 삭제 가능</small></h3>
+        <div class="panel flat sub-panel">
+          <div class="mem-bar">
+            <span id="memory-count-all" class="cap-badge">0 / 12</span>
+            <button class="mem-clear" id="memory-clear-all">전체 비우기</button>
+          </div>
+          <ul id="memory-list-all" class="memory-list"><li class="empty">아직 기억해 둔 특징이 없어요</li></ul>
         </div>
         <h3 class="menu-title">자주 쓰는 메뉴</h3>
         <div class="menu-grid">
@@ -167,7 +202,7 @@
           <div id="top-name" class="top-name">iM your mate</div>
           <div id="top-sub" class="top-sub"></div>
         </div>
-        <span id="engine" class="engine"></span>
+        <span id="engine" class="engine hidden"></span>
         <button id="change-mate" class="change-mate">메이트 변경</button>
       </header>
 
@@ -183,12 +218,48 @@
       <div id="main" class="main hidden">
         <nav class="line-tabs">
           <button class="tab active" data-view="chat">대화창</button>
-          <button class="tab" data-view="lounge">전문 영역 모아보기</button>
+          <button class="tab" data-view="board">과업·기억</button>
+          <button class="tab" data-view="lounge">전문영역</button>
+          <button class="tab" data-view="shop">상점</button>
           <button class="new-context" id="new-context">↻ 새 대화</button>
         </nav>
+        <div id="token-meter" class="token-meter hidden">
+          <div class="tm-top">
+            <span id="tm-label">오늘 메이트 에너지 · 여유</span>
+            <span id="tm-delta" class="tm-delta"></span>
+          </div>
+          <div class="tm-track"><i id="tm-fill"></i></div>
+        </div>
         <button id="back-daily" class="specialist-bar hidden"></button>
 
         <div id="view-chat" class="view">
+          <div id="welcome-hero" class="welcome-hero hidden">
+            <div class="wh-stage">
+              <img id="wh-img" class="wh-img" alt="">
+              <span id="wh-badge" class="wh-badge">Lv.1 첫 만남</span>
+            </div>
+            <h2 id="wh-title" class="wh-title">안녕!</h2>
+            <p id="wh-sub" class="wh-sub"></p>
+            <div id="wh-meta" class="wh-meta"></div>
+            <div class="wh-guides" id="wh-guides">
+              <button type="button" class="wh-guide" data-guide-msg="대구 살고 연봉 3,500에 월세 50만 원이야">
+                <b>🧠 기억 노트 채우기</b><span>내 조건 1줄 기억 → Pre-fill 연동</span>
+              </button>
+              <button type="button" class="wh-guide" data-guide-char="ttokdi" data-guide-msg="보증금 2억 전세대출 알아보고 있어">
+                <b>🏦 전세대출 Pre-fill</b><span>AI 초안 + 빈칸 1탭 선택</span>
+              </button>
+              <button type="button" class="wh-guide" data-guide-char="woody" data-guide-msg="세븐적금 180만 원 모았는데 100만 원 2주 급해, 깰까?">
+                <b>💰 적금 해지 vs 예담대</b><span>손실 비교 + 예담대 초안</span>
+              </button>
+              <button type="button" class="wh-guide" data-guide-char="kkeokjeong" data-guide-msg="자취방 임대차 계약서 체크리스트 확인해줘">
+                <b>🛡️ 계약서 · 공공검증</b><span>체크리스트 + 4대 공공기관</span>
+              </button>
+            </div>
+            <div class="wh-actions">
+              <button type="button" id="wh-hello-btn" class="btn primary wh-btn">👋 안녕! 인사하고 시작하기</button>
+              <button type="button" id="wh-mascot-btn" class="btn ghost wh-btn-sub">🐾 마스코트 모드로 보기</button>
+            </div>
+          </div>
           <div id="messages" class="messages" aria-live="polite"></div>
           <div id="chips" class="chips"></div>
           <form id="composer" class="composer" autocomplete="off">
@@ -199,13 +270,78 @@
           </form>
         </div>
 
-        <div id="view-lounge" class="view hidden">
+        <div id="view-board" class="view hidden">
           <div class="lounge">
             <div class="panel flat">
-              <div class="panel-head"><h2>진행 중 과업 보드</h2></div>
-              <ul id="board-list" class="board-list"><li class="muted">아직 챙길 항목이 없어요</li></ul>
+              <div class="panel-head">
+                <h2>진행 중 과업 보드</h2>
+                <span id="journey-count" class="cap-badge">진행 0건</span>
+              </div>
+              <p class="mem-sub">단계를 탭하면 상세 현황을 볼 수 있어요. 작성 중 닫은 초안은 자동 중간 저장돼요.</p>
+              <div class="j-legend">
+                <span><i class="lg-dot ai"></i>AI 메이트 준비</span>
+                <span><i class="lg-dot public"></i>공공 검증</span>
+                <span><i class="lg-dot bank"></i>은행 내부 심사</span>
+              </div>
+              <div id="journey-list" class="journey-list"></div>
             </div>
+            <div class="panel flat">
+              <div class="panel-head">
+                <h2>보이는 기억 노트</h2>
+                <span id="memory-count" class="cap-badge">0 / 12</span>
+              </div>
+              <p class="mem-sub">대화 원문은 빼고 핵심 특징만 요약해요. 민감정보는 자동 차단돼요.</p>
+              <ul id="memory-list" class="memory-list"><li class="empty">아직 기억해 둔 특징이 없어요</li></ul>
+              <button class="mem-clear-row hidden" id="memory-clear">기억 노트 전체 비우기</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="view-lounge" class="view hidden">
+          <div class="lounge">
             <div id="areas" class="areas"></div>
+          </div>
+        </div>
+
+        <div id="view-shop" class="view hidden">
+          <div class="lounge">
+            <div class="panel flat shop-head">
+              <div class="panel-head">
+                <h2>내 유대포인트 🌿</h2>
+                <span id="chat-shop-points" class="cap-badge">100 P</span>
+              </div>
+              <p class="mem-sub">대화 케미·학습·친구 초대로 모은 비금전 유대포인트로 코스튬과 테마를 교환해요.</p>
+              <div class="shop-perks">
+                <button type="button" class="btn ghost" id="chat-mascot-toggle">🐾 원래 마스코트 모드 켜기 (Lv.1~ 무료)</button>
+                <button type="button" class="btn primary" id="chat-invite-btn">🔗 친구 초대 (+100 P · 잠옷 우디 해금)</button>
+              </div>
+            </div>
+            <div class="panel flat">
+              <div class="panel-head">
+                <h2>유대포인트 코스튬 상점</h2>
+                <span class="cap-badge">실장착 4종</span>
+              </div>
+              <p class="mem-sub">케미 레벨 달성 시 무료 해금, 또는 유대포인트로 미리 입혀줄 수 있어요.</p>
+              <div id="chat-costume-grid" class="costume-grid"></div>
+            </div>
+            <div class="panel flat">
+              <div class="panel-head"><h2>채팅방 테마 · 에너지 회복</h2></div>
+              <div id="chat-shop-etc" class="shop-list"></div>
+            </div>
+            <div class="panel flat">
+              <div class="panel-head">
+                <h2>메이트 유대감(케미)</h2>
+                <span class="demo-pill">🧪 발표·시연용</span>
+              </div>
+              <div class="demo-chemi-bar">
+                <button type="button" class="demo-chemi-btn" data-chemi-all-delta="20">전체 +20</button>
+                <button type="button" class="demo-chemi-btn" data-chemi-all-score="20">Lv.2 (20)</button>
+                <button type="button" class="demo-chemi-btn" data-chemi-all-score="50">Lv.3 (50)</button>
+                <button type="button" class="demo-chemi-btn" data-chemi-all-score="80">Lv.4 (80)</button>
+                <button type="button" class="demo-chemi-btn reset" data-chemi-all-score="0">초기화</button>
+              </div>
+            </div>
+            <p class="demo-note">현금 충전·환전·확률 뽑기(가챠)가 없는 앱 내 꾸미기 전용 유대포인트예요.<br>금융상품 가입·대출 실행에는 적립되지 않아요.</p>
           </div>
         </div>
       </div>
@@ -255,12 +391,118 @@
         <div class="sheet-title">🧪 시연용 상황 만들기</div>
         <p class="sheet-sub">실서비스에선 환율·잔액·일정 데이터가 감지하는 '결정 순간'이에요.<br>대화에서 구독한 알림만 발송돼요.</p>
         <div id="event-list" class="event-list"></div>
+        <div class="demo-chemi-box">
+          <div class="demo-chemi-title">🧪 발표용 호감도(케미) 빠른 조절</div>
+          <div class="demo-chemi-bar">
+            <button type="button" class="demo-chemi-btn" data-chemi-all-delta="20">+20 올리기</button>
+            <button type="button" class="demo-chemi-btn" data-chemi-all-score="20">Lv.2 (표정·코스튬)</button>
+            <button type="button" class="demo-chemi-btn" data-chemi-all-score="50">Lv.3 (전체 코스튬)</button>
+            <button type="button" class="demo-chemi-btn" data-chemi-all-score="80">Lv.4 (단골·20칸)</button>
+            <button type="button" class="demo-chemi-btn reset" data-chemi-all-score="0">0 초기화</button>
+          </div>
+        </div>
         <button class="btn ghost sheet-close" data-close="demo-sheet">닫기</button>
       </div>
     </div>
 
+    <!-- 사전 입력(Pre-fill) 확인 시트 -->
+    <div id="prefill-sheet" class="sheet-backdrop hidden">
+      <div class="sheet tall pf-sheet" role="dialog" aria-label="사전 입력 확인">
+        <div class="pf-top-row">
+          <span class="pf-pill">AI 사전 입력 초안</span>
+          <span class="pf-hint-top">탭해서 자유롭게 수정할 수 있어요</span>
+        </div>
+        <div class="sheet-title" id="prefill-title">사전 입력 확인</div>
+        <p class="sheet-sub" id="prefill-sub"></p>
+        <div id="pf-status-bar" class="pf-status-bar"></div>
+        <div id="prefill-fields" class="prefill-fields"></div>
+        <div id="prefill-scope" class="pf-scope">
+          <div class="pf-scope-row"><span class="pf-scope-badge ai">AI 초안</span><span id="pf-scope-ai"></span></div>
+          <div class="pf-scope-row"><span class="pf-scope-badge bank">은행 코어</span><span id="pf-scope-user"></span></div>
+        </div>
+        <label class="pf-consent">
+          <input type="checkbox" id="prefill-consent">
+          <span id="prefill-consent-text">위 입력 내용을 직접 확인했고, 공식 확인 단계로 진행할게요.</span>
+        </label>
+        <div class="btns prefill-actions">
+          <button class="btn ghost" id="prefill-close">닫기 (중간 저장)</button>
+          <button class="btn primary" id="prefill-confirm" disabled>본인 확인 후 실행 (데모)</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 금융 과업 단계 상세 팝업 -->
+    <div id="journey-sheet" class="sheet-backdrop hidden">
+      <div class="sheet tall j-detail-sheet" role="dialog" aria-label="과업 단계 상세 정보">
+        <div class="pf-top-row">
+          <span id="jd-zone" class="jd-zone ai">🤖 AI 메이트 구간</span>
+          <span id="jd-frac" class="j-frac">1 / 5 단계</span>
+        </div>
+        <div class="sheet-title" id="jd-title">전세자금 준비</div>
+        <div id="jd-mini-stepper" class="j-stepper compact"></div>
+        <div id="jd-card" class="jd-card">
+          <div class="jd-card-head">
+            <b id="jd-step-title"></b>
+            <span id="jd-step-state" class="j-st-tag active">진행 중</span>
+          </div>
+          <div id="jd-meta" class="jd-meta"></div>
+          <p id="jd-desc" class="jd-desc"></p>
+          <ul id="jd-checks" class="jd-checks"></ul>
+          <div id="jd-draft-box" class="jd-draft-box hidden"></div>
+        </div>
+        <div id="jd-actions" class="jd-actions"></div>
+      </div>
+    </div>
+
+    <!-- iM뱅크 공식 심사 · 실행 화면 (Pre-fill 다음 단계 & 은행 내부 심사 목업) -->
+    <section id="screen-imbank" class="screen imbank hidden" aria-label="iM뱅크 공식 코어 화면">
+      <header class="imb-bar">
+        <button class="imb-back" id="imb-back" type="button" aria-label="메이트로 돌아가기">
+          <svg viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6"/></svg>
+        </button>
+        <div class="imb-brand">
+          <span class="imb-logo"><b>iM</b>뱅크</span>
+          <span id="imb-bar-title" class="imb-bar-title">공식 심사 · 실행</span>
+        </div>
+        <span class="imb-core-pill">공식 코어</span>
+      </header>
+      <div class="imb-body" id="imb-body">
+        <div class="imb-hero" id="imb-hero">
+          <div class="imb-hero-top">
+            <span id="imb-badge" class="imb-status-badge">접수 완료</span>
+            <span id="imb-ref" class="imb-ref">접수번호 iM-2026-0418</span>
+          </div>
+          <h2 id="imb-title" class="imb-title">iM 무방문전세대출 공식 심사</h2>
+          <p id="imb-sub" class="imb-sub"></p>
+          <div id="imb-metrics" class="imb-metrics"></div>
+        </div>
+
+        <div class="imb-card" id="imb-review-card">
+          <div class="imb-card-head">
+            <h3>🏦 은행 내부 심사 실시간 트래킹</h3>
+            <span id="imb-review-frac" class="imb-chip">심사 진행 중</span>
+          </div>
+          <ol id="imb-timeline" class="imb-timeline"></ol>
+        </div>
+
+        <div class="imb-card" id="imb-summary-card">
+          <div class="imb-card-head">
+            <h3>📋 AI 초안 → iM뱅크 공식 이관 내역</h3>
+            <span class="imb-chip soft">본인 확인 완료</span>
+          </div>
+          <dl id="imb-summary-list" class="imb-dl"></dl>
+        </div>
+
+        <div id="imb-notice" class="imb-notice">
+          AI기본법 고영향 AI 경계에 따라 AI 메이트는 초안 작성까지만 돕고, 확정 금리·한도 산출·신용심사·전자약정은 iM뱅크 공식 코어 엔진에서만 수행돼요. (시연용 목업 화면)
+        </div>
+
+        <div class="imb-actions" id="imb-actions"></div>
+      </div>
+    </section>
+
     <div id="toast" class="toast hidden"></div>
   </div>
-  <script src="/app.js"></script>
+  <script src="/app.js?v=13"></script>
 </body>
 </html>

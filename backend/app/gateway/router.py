@@ -50,16 +50,26 @@ KEYWORDS: dict[str, tuple[Domain, float]] = {
     "문자": (D.SECURITY, 1), "도장": (D.SECURITY, 1), "중개사": (D.SECURITY, 1),
     # 공통 일상 메이트가 직접 처리하는 생활 속 돈 문제
     "축의금": (D.DAILY_MONEY, 4), "조의금": (D.DAILY_MONEY, 4), "부조금": (D.DAILY_MONEY, 4), "더치페이": (D.DAILY_MONEY, 4),
-    "n빵": (D.DAILY_MONEY, 4), "살까": (D.DAILY_MONEY, 4), "지를까": (D.DAILY_MONEY, 4), "경조사": (D.DAILY_MONEY, 3),
+    "n빵": (D.DAILY_MONEY, 4), "엔빵": (D.DAILY_MONEY, 4), "살까": (D.DAILY_MONEY, 4), "지를까": (D.DAILY_MONEY, 4), "경조사": (D.DAILY_MONEY, 3),
     "모임통장": (D.DAILY_MONEY, 3), "데이트통장": (D.DAILY_MONEY, 3), "회비": (D.DAILY_MONEY, 3), "정산": (D.DAILY_MONEY, 3),
     "자동이체": (D.DAILY_MONEY, 3), "고정비": (D.DAILY_MONEY, 3), "잔액": (D.DAILY_MONEY, 3), "통장 괜찮": (D.DAILY_MONEY, 4), "나가는데": (D.DAILY_MONEY, 2),
-    "사도 될까": (D.DAILY_MONEY, 3), "동호회": (D.DAILY_MONEY, 2), "용돈": (D.DAILY_MONEY, 2), "송금": (D.DAILY_MONEY, 2), "이체": (D.DAILY_MONEY, 2),
-    "충동": (D.DAILY_MONEY, 2), "생활비": (D.DAILY_MONEY, 2), "월급": (D.DAILY_MONEY, 1),
+    "사도 될까": (D.DAILY_MONEY, 3), "동호회": (D.DAILY_MONEY, 2), "용돈": (D.DAILY_MONEY, 3), "송금": (D.DAILY_MONEY, 3), "이체": (D.DAILY_MONEY, 3),
+    "보내줘": (D.DAILY_MONEY, 3), "보내 줘": (D.DAILY_MONEY, 3), "부쳐줘": (D.DAILY_MONEY, 3), "부쳐 줘": (D.DAILY_MONEY, 3),
+    "입금해": (D.DAILY_MONEY, 3), "비상금박스": (D.DAILY_MONEY, 3), "참았음": (D.DAILY_MONEY, 3), "참았어": (D.DAILY_MONEY, 3),
+    "채워줘": (D.DAILY_MONEY, 3), "채워 줘": (D.DAILY_MONEY, 3), "통장 쪼개기": (D.DAILY_MONEY, 4), "쪼개줘": (D.DAILY_MONEY, 3),
+    "빼놔줘": (D.DAILY_MONEY, 3), "모아줘": (D.DAILY_MONEY, 3), "짠테크": (D.DAILY_MONEY, 3), "구독료": (D.DAILY_MONEY, 3),
+    "정기결제": (D.DAILY_MONEY, 3), "관리비": (D.DAILY_MONEY, 3), "공과금": (D.DAILY_MONEY, 3), "전기세": (D.DAILY_MONEY, 3), "가스비": (D.DAILY_MONEY, 3),
+    "충동": (D.DAILY_MONEY, 2), "생활비": (D.DAILY_MONEY, 2), "월급": (D.DAILY_MONEY, 2),
 }
 _KEYWORD_RE = re.compile("|".join(re.escape(k) for k in sorted(KEYWORDS, key=len, reverse=True)))
-# 키워드로 못 잡는 패턴형 신호 ('3박 4일' → 여행 예산)
+# 키워드로 못 잡는 패턴형 신호 ('3박 4일' → 여행 예산, '엄마한테 만원 보내줘' / '월세 내줘' / '커피 참았어' → 일상 금융)
 PATTERNS: list[tuple[re.Pattern[str], Domain, float]] = [
     (re.compile(r"\d+\s*박\s*\d+\s*일"), D.SPENDING, 3),
+    (re.compile(r"(?:한테|에게|께).{0,16}(?:보내|송금|이체|부쳐|입금)"), D.DAILY_MONEY, 4),
+    (re.compile(r"(?:만\s*원|천\s*원|\d[\d,]*\s*원).{0,12}(?:보내|송금|이체|부쳐|입금|넣어|저축|모아|빼놔|내줘)"), D.DAILY_MONEY, 3),
+    (re.compile(r"(?:월세|관리비|공과금|전기세|가스비|수도세).{0,10}(?:보내|이체|송금|내줘|납부|부쳐)"), D.DAILY_MONEY, 4),
+    (re.compile(r"(?:커피|배달|야식|치킨|택시|쇼핑).{0,12}(?:참았|안\s*먹|안\s*시켰|안\s*샀|아꼈)"), D.DAILY_MONEY, 4),
+    (re.compile(r"(?:매달|매월|월급날).{0,16}(?:자동이체|적금|저축|넣어|이체)"), D.DAILY_MONEY, 4),
 ]
 
 # 사기 단서 (계약 검증 키워드와 구분) + 이미 피해가 난 정황
@@ -80,6 +90,23 @@ _RETURN_DAILY_RE = re.compile(r"((일상|수다|원래|처음).{0,6}(돌아|가�
 # 마무리 인사 (전문 메이트가 한 번 받아주고 '일상으로' 칩을 띄운다)
 _CLOSING_RE = re.compile(r"^(고마워|고맙|감사|땡큐|ㄱㅅ|알겠어|알았어|오케이|ㅇㅋ|됐어|그래|좋아)")
 
+# 명시적 캐릭터 직접 소환 ("우디 불러줘", "똑디 바꿔줘", "iM꺽정 나와", "단디야")
+_CHAR_ALIASES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("ttokdi", re.compile(r"똑디\s*선배|똑띠\s*선배|똑디|똑띠")),
+    ("dandi", re.compile(r"단디\s*선배|단디")),
+    ("woody", re.compile(r"우디\s*비서|우디")),
+    ("kkeokjeong", re.compile(r"im\s*꺽정|아이엠\s*꺽정|꺽정")),
+)
+_SUMMON_INTENT_RE = re.compile(
+    r"(불러|데려와|바꿔|바꾸|연결|넘겨|호출|소환|나와|나오라|한테\s*갈|한테\s*가|"
+    r"(?:이)?랑\s*(?:얘기|대화|말|상담)|보고\s*싶|찾아)"
+)
+_SUMMON_EXCLUDE_RE = re.compile(
+    r"(누구|뭐\s*해|뭐하는|무슨\s*역할|소개|말고|싫어|필요\s*없|담당|영역|분야|아니야|아닌가|맞아|맞지|어때|잘해)"
+)
+_LEADING_NAME_RE = re.compile(r"^(똑디|똑띠|단디|우디|im\s*꺽정|아이엠\s*꺽정|꺽정)\s*(선배|비서)?\s*(야|아)?\s*")
+_BARE_CALL_REST_RE = re.compile(r"^(?:안녕|하이|헬로|있어|있나|어디야|어딨어|컴온|이리와)?$")
+
 
 def wants_daily(text: str) -> bool:
     return bool(_RETURN_DAILY_RE.search(text))
@@ -87,6 +114,25 @@ def wants_daily(text: str) -> bool:
 
 def is_closing(text: str) -> bool:
     return bool(_CLOSING_RE.search(text.strip()))
+
+
+def detect_character_summon(text: str) -> str | None:
+    """사용자가 특정 메이트 이름을 직접 부르며 전환을 요청했으면 해당 character_id 를 반환."""
+    s = text.strip()
+    if not s or _SUMMON_EXCLUDE_RE.search(s):
+        return None
+    low = s.lower()
+    matched = [cid for cid, pat in _CHAR_ALIASES if pat.search(low)]
+    if len(matched) != 1:
+        return None
+    if _SUMMON_INTENT_RE.search(s):
+        return matched[0]
+    m_lead = _LEADING_NAME_RE.match(low)
+    if m_lead:
+        rest = low[m_lead.end():].strip(" ?!.~")
+        if _BARE_CALL_REST_RE.match(rest):
+            return matched[0]
+    return None
 
 
 MIN_SCORE = 2.0  # 최고 점수가 이보다 낮으면 잡담으로 본다

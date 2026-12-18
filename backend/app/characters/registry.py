@@ -38,6 +38,41 @@ def josa(word: str, kind: str) -> str:
     return word + (with_batchim if has_jongseong(word) else without)
 
 
+# 친밀도(케미) 단계별 해금 표정: 편해질수록(Lv.2 졸림, Lv.3 녹초) 새로운 속마음 표정이 열린다
+STICKER_UNLOCK_LEVEL_BY_SUFFIX: dict[str, int] = {
+    "sleepy": 2,  # Lv.2 편한 사이 (케미 20+)
+    "melt": 3,    # Lv.3 찐친 메이트 (케미 50+)
+}
+
+
+def sticker_unlock_level(sticker_id: str) -> int:
+    for suffix, lv in STICKER_UNLOCK_LEVEL_BY_SUFFIX.items():
+        if sticker_id.endswith(f"_{suffix}"):
+            return lv
+    return 1
+
+
+def chemi_stage_for(score: int) -> tuple[int, str, str]:
+    """케미 점수(0~100)를 4단계 등급(레벨, 키, 표시명)으로 변환한다."""
+    if score >= 80:
+        return 4, "lv4", "Lv.4 단골 파트너"
+    if score >= 50:
+        return 3, "lv3", "Lv.3 찐친 메이트"
+    if score >= 20:
+        return 2, "lv2", "Lv.2 편한 사이"
+    return 1, "lv1", "Lv.1 첫 만남"
+
+
+def effective_memory_limit(base_limit: int, chemi: dict[str, int]) -> int:
+    """케미 Lv.3(50+) 달성 시 기억 노트 +4칸(16칸), Lv.4(80+) 시 +8칸(20칸) 자동 확장."""
+    peak = max(chemi.values(), default=0)
+    if peak >= 80:
+        return base_limit + 8
+    if peak >= 50:
+        return base_limit + 4
+    return base_limit
+
+
 @dataclass(frozen=True)
 class Character:
     id: str
@@ -67,6 +102,11 @@ class Character:
     daily_greeting: str     # 새 일상 메이트로 뽑혔을 때
     quick_tasks: tuple[str, ...]
     welcome_back: str
+    chemi_stages: dict[str, str]
+
+    def chemi_guide(self, score: int) -> tuple[str, str]:
+        _, key, label = chemi_stage_for(score)
+        return label, self.chemi_stages.get(key, "")
 
     def public(self) -> CharacterPublic:
         return CharacterPublic(
@@ -84,6 +124,19 @@ class Character:
 
     def valid_sticker(self, sticker_id: str | None) -> str:
         return sticker_id if sticker_id in self.stickers else self.default_sticker
+
+    def unlocked_stickers(self, score: int) -> dict[str, str]:
+        lv, _, _ = chemi_stage_for(score)
+        out = {sid: desc for sid, desc in self.stickers.items() if sticker_unlock_level(sid) <= lv}
+        return out or dict(self.stickers)
+
+    def locked_stickers(self, score: int) -> list[tuple[str, int]]:
+        lv, _, _ = chemi_stage_for(score)
+        return [
+            (sid, sticker_unlock_level(sid))
+            for sid in self.stickers
+            if sticker_unlock_level(sid) > lv
+        ]
 
     def bridge_template(self, to_id: str, rng: random.Random) -> str:
         pool = self.bridge_out_to.get(to_id) or self.bridge_out
@@ -148,6 +201,7 @@ def _load(path: Path) -> Character:
         daily_greeting=raw["daily_greeting"],
         quick_tasks=tuple(raw["quick_tasks"]),
         welcome_back=raw["welcome_back"],
+        chemi_stages=dict(raw.get("chemi_stages") or {}),
     )
 
 
@@ -163,6 +217,9 @@ class CharacterRegistry:
                 if d in self._owner:
                     raise ValueError(f"분야 {d.value} 담당이 중복됨: {self._owner[d]}, {c.id}")
                 self._owner[d] = c.id
+
+    def __contains__(self, cid: str) -> bool:
+        return cid in self._chars
 
     def __getitem__(self, cid: str) -> Character:
         return self._chars[cid]

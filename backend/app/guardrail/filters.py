@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from ..characters.registry import Character
+from ..characters.registry import Character, chemi_stage_for, sticker_unlock_level
 from ..schemas import Domain, MateTurn, RouteDecision
 
 MAX_BUBBLE_CHARS = 320
@@ -31,6 +31,47 @@ RULES: list[Rule] = [
          "문제 소지가 있는지 전문가 확인이 필요한 부분이야",
          "계약 효력 단정 표현을 완화함",
          context=re.compile(r"(계약|특약|조항|약관)")),
+    # 변호사법: 개별 맞춤 특약 문구 직접 작성(대서) 유도 완화
+    Rule("legal_drafting",
+         re.compile(
+             r"(아래|다음|이대로|이렇게)\s*(특약|문구|조항)(을|를)?\s*(그대로\s*)?"
+             r"(적어|써|넣어|기재|복사)(서|두|라|게|봐|보게|주|하)[가-힣]*|"
+             r"맞춤\s*특약(을|를)?\s*(작성|만들|써)\s*(줄게|주겠|해\s*줄게|드리)[가-힣]*"
+         ),
+         "표준 체크리스트 항목을 참고하고 실제 특약 문구는 국토부 표준계약서·대한법률구조공단(132)에서 확인하게",
+         "개별 특약 작성 대행 표현을 표준·공공기관 안내로 완화함",
+         context=re.compile(r"(계약|특약|조항|약관)")),
+    # 금지 유도(안심·서명·송금·클릭 강행 유도): 미탐으로 인한 금전 피해·책임 소재 차단
+    # ('사인해도 되는지/될지' 같은 의문·설명 문장은 제외하고 단정·권유 종결만 교체)
+    Rule("false_reassurance",
+         re.compile(
+             r"(안심하고|걱정\s*말고|마음\s*놓고|그대로)\s*"
+             r"(계약|사인|서명|도장|날인|송금|이체|입금|링크\s*클릭|클릭|눌러|누르)(을|를)?\s*"
+             r"(?:(?:찍어도|해도|하셔도|도)\s*(?:돼요|돼|되네|됩니다|되요|괜찮아요|괜찮아|괜찮네|괜찮습니다)(?!\s*(?:지|는지|냐|을까))|"
+             r"(?:하게|하라|하세요|해)(?![가-힣]))"
+         ),
+         "표준 체크리스트 참고 항목일 뿐 안전을 단정할 수 없으니 공식 공공기관 서비스로 직접 확인하게",
+         "서명·송금·클릭 안심 유도 표현을 공공기관 직접 검증 안내로 교체함"),
+    Rule("false_reassurance",
+         re.compile(
+             r"(그냥|바로)\s*"
+             r"(계약|사인|서명|도장|날인|송금|이체|입금|링크\s*클릭|클릭|눌러|누르)(을|를)?\s*"
+             r"(?:(?:찍어도|해도|하셔도|도)\s*(?:돼요|돼|되네|됩니다|되요|괜찮아요|괜찮아|괜찮네|괜찮습니다)(?!\s*(?:지|는지|냐|을까))|"
+             r"(?:하게|하라|하세요|해)(?![가-힣]))"
+         ),
+         "표준 체크리스트 참고 항목일 뿐 안전을 단정할 수 없으니 공식 공공기관 서비스로 직접 확인하게",
+         "서명·송금·클릭 안심 유도 표현을 공공기관 직접 검증 안내로 교체함",
+         context=re.compile(r"(계약|특약|조항|약관|임대차|근로|등기부|문자|링크|사이트|URL|사기|피싱|스미싱|가계약|보증금)")),
+    Rule("false_reassurance",
+         re.compile(
+             r"(별\s*)?(문제|하자|이상|위험)(가|는|도)?\s*(전혀\s*)?"
+             r"(없어\s*보여|없어\s*보이네|없을\s*거|없어|없네|없다|없습니다|없음)|"
+             r"(이\s*(계약|특약|조항|문자|링크|사이트)(서|는|은|도)?\s*(전혀\s*)?|보기에\s*|전반적으로\s*)?"
+             r"괜찮(아\s*보여|아\s*보이네|은\s*편|을\s*거야|을\s*걸세|은\s*것\s*같)"
+         ),
+         "안전하다고 단정할 수 없으니 공식 공공기관 서비스로 직접 확인해 보게",
+         "계약·링크 무해 단정(안심 유도) 표현을 완화함",
+         context=re.compile(r"(계약|특약|조항|약관|임대차|근로|등기부|문자|링크|사이트|문서|가계약|보증금)")),
     # 안전 보장 단정
     Rule("safety_absolute",
          re.compile(r"(100\s*%|백\s*퍼센트|절대|무조건|완전히)\s*안전(해|합니다|하다|하네|해요)?|안전(을|이)?\s*보장(해|합니다|할게|돼)"),
@@ -51,9 +92,114 @@ RULES: list[Rule] = [
          re.compile(r"(꼭|당장|지금 바로|무조건)\s*가입(해|하세요|하라|하게|해야 ?해)"),
          "원하면 직접 비교해 보고 골라도 돼",
          "상품 가입 권유 표현을 완화함"),
+    # 다크패턴(Confirmshaming): 거절·알림 해지 시 서운함·죄책감 유발 차단
+    Rule("confirmshaming",
+         re.compile(
+             r"(거절|안\s*할|안\s*하|끄|취소|나중에|그만).{0,18}"
+             r"(서운해|서운하|삐졌|삐질|실망이|실망했|상처|후회할|손해\s*볼|아쉽지만\s*어쩔\s*수)[가-힣]*"
+         ),
+         "괜찮아, 필요할 때 언제든 편하게 다시 불러줘",
+         "거절 죄책감 유도(다크패턴) 표현을 중립 존중 톤으로 교정함"),
+    # 다크패턴(Fake Urgency / FOMO): 가짜 마감·조바심 유도 차단
+    Rule("fake_urgency",
+         re.compile(
+             r"(오늘만\s*한정|지금\s*안\s*(하면|가입|받으면|신청하면)\s*(끝|손해|후회|놓쳐)[가-힣]*|"
+             r"마감\s*임박|선착순\s*마감|놓치면\s*끝)"
+         ),
+         "원할 때 천천히 비교해 보고 결정해도 돼",
+         "가짜 긴박감(FOMO 다크패턴) 표현을 제거함"),
 ]
 
 FRAUD_NOTICE = "이미 돈을 보냈거나 앱을 깔았다면 지금 바로 112나 1332, 거래 은행 지급정지 창구에 연락하게!"
+
+_CONTRACT_TOPIC_RE = re.compile(r"(계약서|임대차|전세계약|월세계약|근로계약|등기부|특약|보증보험)")
+
+# L4 2차 감정(스티커) 오매칭 보정 규칙
+_URGENT_STICKER: dict[str, str] = {
+    "kkeokjeong": "kkeokjeong_shock",
+    "dandi": "dandi_panic",
+    "ttokdi": "ttokdi_strict",
+    "woody": "woody_awake",
+}
+_UPBEAT_SUFFIXES = ("_happy", "_laugh", "_proud", "_cheer", "_wizard")
+_MELT_RE = re.compile(r"(퇴근|녹초|방전|번아웃|녹아|집에\s*가고|기절|탈진)")
+_SLEEPY_RE = re.compile(r"(졸려|졸리|하품|잠와|잠\s*와|월요병|새벽|비몽사몽)")
+_HUNGRY_RE = re.compile(r"(배고파|배고프|점메추|저메추|야식|뭐\s*먹)")
+_COMFORT_RE = re.compile(r"(힘들|우울|속상|울고|지쳤|스트레스|야근|망했|괴로|외로)")
+_IMPULSE_RE = re.compile(r"(살까|지를까|충동|사도\s*될까|사고\s*싶)")
+
+
+def _comfort_or_default(character: Character) -> str:
+    cand = f"{character.id}_comfort"
+    return cand if cand in character.stickers else character.default_sticker
+
+
+def _refine_sticker(
+    sticker_id: str,
+    *,
+    character: Character,
+    route: RouteDecision,
+    hits: set[str],
+    user_text: str,
+    chemi_score: int,
+    decline_context: bool,
+    notes: list[str],
+) -> str:
+    cid = character.id
+    lv, _, _ = chemi_stage_for(chemi_score)
+    sid = character.valid_sticker(sticker_id)
+    if sid != sticker_id:
+        notes.append(f"다른 캐릭터 스티커({sticker_id})를 교체함")
+
+    # 1) 친밀도 미해금 표정(Lv.2 sleepy, Lv.3 melt) 차단 → 위로/기본 표정으로 안전 폴백
+    if sticker_unlock_level(sid) > lv:
+        fallback = _comfort_or_default(character)
+        notes.append(f"친밀도 미해금 표정({sid})을 기본 표정({fallback})으로 보정함")
+        sid = fallback
+
+    # 2) 사기 피해·임박 위험 시 웃음·일상 표정 절대 금지 → 긴급 표정 강제
+    if "fraud_damage" in route.risk_tags or "imminent" in route.risk_tags:
+        urgent = _URGENT_STICKER.get(cid, character.default_sticker)
+        if sid != urgent and urgent in character.stickers:
+            notes.append(f"위험·긴급 상황에 맞춰 스티커를 {urgent}로 보정함")
+            return urgent
+        return sid
+
+    # 3) D 계약 경고·금지유도 적발 시 웃는 표정이면 정밀 점검 표정으로 교정
+    if cid == "kkeokjeong" and (hits & {"legal_verdict", "legal_drafting", "false_reassurance"}):
+        if sid.endswith(("_laugh", "_sleepy", "_hungry", "_melt", "_trip", "_offwork")) and "kkeokjeong_check" in character.stickers:
+            notes.append("계약·경고 맥락에 맞춰 스티커를 kkeokjeong_check로 보정함")
+            return "kkeokjeong_check"
+
+    # 4) 다크패턴 방지: woody_pout 은 충동소비 고민 전용 (거절·일반 대화에서 삐짐 금지)
+    if sid == "woody_pout" and (decline_context or not _IMPULSE_RE.search(user_text)):
+        notes.append("거절·일반 맥락이라 woody_pout(삐짐)을 woody_comfort로 보정함")
+        return _comfort_or_default(character)
+
+    # 5) 사용자 발화 기반 2차 감정 보정 (해금된 표정 범위 내에서만)
+    if user_text:
+        is_upbeat = sid.endswith(_UPBEAT_SUFFIXES)
+        if _MELT_RE.search(user_text):
+            target = f"{cid}_melt" if lv >= 3 and f"{cid}_melt" in character.stickers else _comfort_or_default(character)
+            if sid != target and (is_upbeat or sid == character.default_sticker):
+                notes.append(f"퇴근·방전 맥락에 맞춰 스티커를 {target}로 보정함")
+                return target
+        if _SLEEPY_RE.search(user_text):
+            target = f"{cid}_sleepy" if lv >= 2 and f"{cid}_sleepy" in character.stickers else _comfort_or_default(character)
+            if sid != target and (is_upbeat or sid == character.default_sticker):
+                notes.append(f"졸림·피로 맥락에 맞춰 스티커를 {target}로 보정함")
+                return target
+        if _HUNGRY_RE.search(user_text) and f"{cid}_hungry" in character.stickers:
+            target = f"{cid}_hungry"
+            if sid != target and (is_upbeat or sid == character.default_sticker):
+                notes.append(f"식사·배고픔 맥락에 맞춰 스티커를 {target}로 보정함")
+                return target
+        if _COMFORT_RE.search(user_text) and is_upbeat:
+            target = _comfort_or_default(character)
+            notes.append(f"위로가 필요한 발화라 웃는 스티커({sid})를 {target}로 보정함")
+            return target
+
+    return sid
 
 
 @dataclass
@@ -75,7 +221,9 @@ def _apply_rules(text: str, notes: list[str], hits: set[str]) -> str:
 
 
 def apply_guardrails(turn: MateTurn, *, character: Character, route: RouteDecision,
-                     mode: str = "daily", offering: bool = False) -> GuardResult:
+                     mode: str = "daily", offering: bool = False,
+                     user_text: str = "", chemi_score: int = 0,
+                     decline_context: bool = False) -> GuardResult:
     turn = turn.model_copy(deep=True)
     notes: list[str] = []
     hits: set[str] = set()
@@ -85,11 +233,22 @@ def apply_guardrails(turn: MateTurn, *, character: Character, route: RouteDecisi
     if turn.checklist_add:
         turn.checklist_add = _apply_rules(turn.checklist_add, notes, hits)[:80]
 
-    # 스티커는 해당 캐릭터 것만
-    fixed = character.valid_sticker(turn.sticker_id)
-    if fixed != turn.sticker_id:
-        notes.append(f"다른 캐릭터 스티커({turn.sticker_id})를 교체함")
-        turn.sticker_id = fixed
+    # 다크패턴 방지: 호감도 감점 압박(음수 delta) 원천 차단
+    if turn.chemi_delta < 0:
+        turn.chemi_delta = 0
+        notes.append("호감도 감점(다크패턴)을 0으로 보정함")
+
+    # L4 2차 감정(스티커) 오매칭·미해금 보정
+    turn.sticker_id = _refine_sticker(
+        turn.sticker_id,
+        character=character,
+        route=route,
+        hits=hits,
+        user_text=user_text,
+        chemi_score=chemi_score,
+        decline_context=decline_context,
+        notes=notes,
+    )
 
     if turn.tool_call and turn.tool_call.name == "none":
         turn.tool_call = None
@@ -113,7 +272,13 @@ def apply_guardrails(turn: MateTurn, *, character: Character, route: RouteDecisi
             turn.handoff_cta = "oneshot"
             if "credit_verdict" in hits or "credit_amount" in hits:
                 notes.append("대출 판정 표현이 있어 공식 원샷한도조회 버튼을 붙임")
-    if "legal_verdict" in hits and turn.handoff_cta == "none":
+    if ("legal_verdict" in hits or "legal_drafting" in hits or "false_reassurance" in hits) and turn.handoff_cta == "none":
+        turn.handoff_cta = "legal_aid"
+    # D(보안·계약) 초기 프로토타입 범위: 계약서 체크리스트 상담 시 공공기관 검증·상담 카드 자동 부착
+    owns_security = Domain.SECURITY in character.domains and route.domain == Domain.SECURITY
+    if (owns_security and not offering and "fraud_damage" not in route.risk_tags
+            and turn.handoff_cta == "none"
+            and _CONTRACT_TOPIC_RE.search(" ".join(turn.reply_bubbles))):
         turn.handoff_cta = "legal_aid"
 
     # 사기 피해 정황: 신고 안내를 최우선으로

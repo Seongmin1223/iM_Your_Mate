@@ -6,7 +6,7 @@ LLM 은 자유 텍스트 대신 이 형태로만 답하고, 프론트는 필드�
 from __future__ import annotations
 
 from enum import Enum
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -15,16 +15,20 @@ CHARACTER_IDS: tuple[str, ...] = ("dandi", "ttokdi", "woody", "kkeokjeong")
 
 ToolName = Literal[
     "none",
-    "quick_transfer",      # 축의금 등 원탭 퀵이체 (금액·문구 채워서)
-    "moim_account",        # AI 모임통장 개설·초대 / 정산
-    "emergency_box_save",  # 참았음 저축 → 비상금박스
-    "balance_fill",        # 오픈뱅킹 타행 잔액 채우기
-    "set_goal",            # 목표 적금 설정
-    "oneshot_limit_check", # 원샷 한도조회 (A)
-    "fx_exchange",         # 비대면 외화 환전 (트리거 레이어)
+    "quick_transfer",          # 축의금 등 원탭 퀵이체 (금액·문구 채워서)
+    "moim_account",            # AI 모임통장 개설·초대 / 정산
+    "emergency_box_save",      # 참았음 저축 → 비상금박스
+    "balance_fill",            # 오픈뱅킹 타행 잔액 채우기
+    "set_goal",                # 목표 적금 설정
+    "oneshot_limit_check",     # 원샷 한도조회 (A)
+    "jeonse_loan_apply",       # 무방문전세대출 사전 입력 초안 (A)
+    "deposit_collateral_loan", # 예적금담보대출 사전 입력 초안 (C)
+    "fx_exchange",             # 비대면 외화 환전 (트리거 레이어)
 ]
 CtaName = Literal["none", "oneshot", "legal_aid", "report_112"]
 ChatMode = Literal["daily", "specialist"]
+MemoryCategory = Literal["profile", "housing", "goal", "spending", "schedule", "preference"]
+PrefillSource = Literal["memory_note", "mock_bank", "chat_context", "trigger_slot"]
 
 
 class Domain(str, Enum):
@@ -43,11 +47,62 @@ AREA_CODE = {Domain.CREDIT: "A", Domain.SPENDING: "B", Domain.ASSET: "C", Domain
 
 # ---------- L3 구조화 출력 ----------
 
+class PrefillSuggestion(BaseModel):
+    """빈칸 포커스·수정 시 자동완성 팝오버에 띄우는 선택 후보 1개."""
+    value: str
+    hint: str = ""
+    source: PrefillSource = "mock_bank"
+    source_label: str = ""
+
+
+class PrefillField(BaseModel):
+    """실행 전 사전 입력(Pre-fill) 항목 1개. 출처를 밝혀 사용자가 확인·수정할 수 있게 한다."""
+    key: str
+    label: str
+    value: str = ""
+    source: PrefillSource = "mock_bank"
+    source_label: str = ""
+    placeholder: str = ""
+    editable: bool = True
+    required: bool = True
+    suggestions: list[PrefillSuggestion] = Field(default_factory=list)
+
+
+class PrefillPayload(BaseModel):
+    title: str
+    fields: list[PrefillField] = Field(default_factory=list)
+    disclaimer: str = "사전 입력된 초안이에요. 모든 항목을 직접 확인·수정한 뒤 본인 확인으로 공식 화면에 넘겨요."
+    scope_ai: str = "대화·기억·보유 계좌 기반 초안 채움 (클릭해 수정 · 빈칸 자동완성)"
+    scope_user: str = "최종 조건 선택 · 약관 동의 · 본인 인증 및 은행 공식 심사 실행"
+    confirm_label: str = "본인 확인 후 공식 화면으로 (데모)"
+    consent_text: str = "위 입력 내용을 직접 확인했고, 공식 확인 단계로 진행할게요."
+
+
+class MemoryNoteDraft(BaseModel):
+    """대화 원문이 아닌 추상화된 특징 1줄만 기억 노트에 저장하기 위한 초안."""
+    category: MemoryCategory
+    key: str = Field(min_length=2, max_length=40)
+    summary: str = Field(min_length=2, max_length=60)
+    value: str = Field("", max_length=40)
+
+
+class MemoryNote(BaseModel):
+    id: str
+    category: MemoryCategory
+    key: str
+    summary: str
+    value: str = ""
+    source_character: CharacterId
+    updated_turn: int = 0
+
+
 class ToolCall(BaseModel):
     name: ToolName = "none"
     summary: str = ""
     # 전금법·'Agent 2단계 승인': 자금 이동·개설은 항상 본인 확인 후 실행
     requires_confirmation: bool = True
+    # 목 계좌 데이터 + 저장된 기억 노트 기반 사전 입력(Pre-fill)
+    prefill: PrefillPayload | None = None
 
 
 class MateTurn(BaseModel):
@@ -57,7 +112,8 @@ class MateTurn(BaseModel):
     suggested_replies: list[str] = Field(default_factory=list, max_length=3)
     tool_call: ToolCall | None = None
     checklist_add: str | None = None
-    chemi_delta: int = Field(0, ge=-2, le=3)
+    memory_note: MemoryNoteDraft | None = None
+    chemi_delta: int = Field(0, ge=0, le=3)
     handoff_cta: CtaName = "none"
     # 트리거 레이어: 이 턴에 붙는 알림 구독 제안 (LLM 이 아니라 엔진이 붙인다)
     subscription_offer: SubscriptionOffer | None = None
@@ -176,9 +232,18 @@ class ChatResponse(BaseModel):
     route: RouteDecision
     guardrail_notes: list[str] = Field(default_factory=list)
     quota_left: int | None = None
+    quota_limit: int | None = None
+    token_cost: int = 0
+    token_label: str = ""
+    task_grace: bool = False
     engine: str
     # 알림에서 이어진 대화라면 그 알림 (화면이 [바로 진행/나중에/그만 알려줘] 칩을 띄움)
     notification: Notification | None = None
+    # 이번 턴에 기억 노트에 신규/갱신 저장된 추상화 항목 및 참조한 금융 지식 카드 id
+    memory_saved: list[MemoryNote] = Field(default_factory=list)
+    knowledge_refs: list[str] = Field(default_factory=list)
+    chemi_stage: str = ""
+    newly_unlocked: list[str] = Field(default_factory=list)
 
 
 class CharacterPublic(BaseModel):
@@ -207,5 +272,10 @@ class SessionView(BaseModel):
     active_character: CharacterId
     return_stack: list[str]
     checklist: list[str]
+    completed_checklist: list[str] = Field(default_factory=list)
+    journeys: list[dict[str, Any]] = Field(default_factory=list)
+    memory_notes: list[MemoryNote] = Field(default_factory=list)
+    memory_limit: int = 12
     chemi: dict[str, int]
     quota_left: int | None
+    quota_limit: int | None = None

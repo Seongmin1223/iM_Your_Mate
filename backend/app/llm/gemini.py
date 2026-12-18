@@ -14,7 +14,7 @@ import httpx
 
 from ..characters.registry import Character
 from ..orchestration.prompts import CLASSIFY_PROMPT, build_bridge_prompt, build_history, build_system_prompt
-from ..schemas import BridgeLine, Domain, MateTurn, ToolName
+from ..schemas import BridgeLine, Domain, MateTurn, MemoryCategory, ToolName
 from ..schemas import SPECIALIST_DOMAINS
 from .base import TurnContext
 
@@ -40,13 +40,24 @@ def turn_schema(stickers: list[str]) -> dict[str, Any]:
                 "required": ["name"],
             },
             "checklist_add": {"type": "STRING", "nullable": True},
+            "memory_note": {
+                "type": "OBJECT",
+                "nullable": True,
+                "properties": {
+                    "category": {"type": "STRING", "enum": list(get_args(MemoryCategory))},
+                    "key": {"type": "STRING"},
+                    "summary": {"type": "STRING"},
+                    "value": {"type": "STRING"},
+                },
+                "required": ["category", "key", "summary"],
+            },
             "chemi_delta": {"type": "INTEGER"},
             "handoff_cta": {"type": "STRING", "enum": ["none", "oneshot", "legal_aid", "report_112"]},
         },
         "required": ["action_narration", "sticker_id", "reply_bubbles", "suggested_replies",
                      "chemi_delta", "handoff_cta"],
         "propertyOrdering": ["action_narration", "sticker_id", "reply_bubbles", "suggested_replies",
-                             "tool_call", "checklist_add", "chemi_delta", "handoff_cta"],
+                             "tool_call", "checklist_add", "memory_note", "chemi_delta", "handoff_cta"],
     }
 
 
@@ -87,6 +98,17 @@ def is_gemini3(model: str) -> bool:
     return model.startswith("gemini-3")
 
 
+def is_gemini4(model: str) -> bool:
+    return model.startswith("gemini-4")
+
+
+def _thinking_level_for(model: str, thinking: str) -> str:
+    # Gemini 4.x(gemini-4-hydrogen 등)는 minimal/off 미지원(HTTP 400) → 최소 low 로 보정
+    if is_gemini4(model) and thinking == "minimal":
+        return "low"
+    return thinking
+
+
 def thinking_for(ctx: TurnContext) -> str:
     """가벼운 일상 대화는 빠르게(minimal), 전문 상담·제안·전환처럼 따져볼 게 있을 때만 low."""
     if ctx.situation != "chat" or ctx.handoff_from or ctx.mode == "specialist":
@@ -112,15 +134,16 @@ class GeminiGenerator:
     async def _call(self, system: str, contents: list[dict], schema: dict, temperature: float,
                     max_tokens: int = 2048, model: str | None = None, thinking: str = "low") -> dict:
         model = model or self.model
+        effective_thinking = _thinking_level_for(model, thinking)
         config: dict[str, Any] = {
-            "maxOutputTokens": max_tokens,
+            # Gemini 4.x 는 최소 low 사고를 항상 수행하므로 사고 토큰 여유를 더해 JSON 잘림을 방지한다
+            "maxOutputTokens": max_tokens + 1024 if is_gemini4(model) else max_tokens,
             "responseMimeType": "application/json",
             "responseSchema": schema,
         }
-        if is_gemini3(model):
-            # Gemini 3.x: temperature 등은 기본값 유지가 공식 권고. 대신 사고 수준으로 지연·품질을 조절한다.
-            # 사고 토큰도 출력 한도를 쓰므로 max_tokens 를 넉넉히 둔다.
-            config["thinkingConfig"] = {"thinkingLevel": thinking}
+        if is_gemini3(model) or is_gemini4(model):
+            # Gemini 3.x / 4.x: temperature 미전달 권고(4.x 는 전달 시 400 가능). 사고 수준으로 지연·품질을 조절한다.
+            config["thinkingConfig"] = {"thinkingLevel": effective_thinking}
         else:
             config["temperature"] = temperature
         payload = {
@@ -135,7 +158,8 @@ class GeminiGenerator:
                 headers={"x-goog-api-key": self.api_key, "Content-Type": "application/json"},
                 json=payload,
             )
-            log.info("gemini %s thinking=%s → HTTP %s, %.1fs%s", model, thinking if is_gemini3(model) else "-",
+            log.info("gemini %s thinking=%s → HTTP %s, %.1fs%s", model,
+                     effective_thinking if (is_gemini3(model) or is_gemini4(model)) else "-",
                      resp.status_code, time.perf_counter() - started, " (재시도)" if attempt else "")
             if resp.status_code in RETRYABLE and attempt == 0:
                 await asyncio.sleep(RETRY_DELAY_SEC)
@@ -156,13 +180,16 @@ class GeminiGenerator:
     async def generate_turn(self, ctx: TurnContext) -> MateTurn:
         c = ctx.character
         raw = await self._call(build_system_prompt(ctx), build_history(ctx),
-                               turn_schema(list(c.stickers)), c.temperature, thinking=thinking_for(ctx))
+                               turn_schema(list(c.unlocked_stickers(ctx.chemi_score))), c.temperature, thinking=thinking_for(ctx))
         tc = raw.get("tool_call")
         if not tc or tc.get("name") in (None, "none"):
             raw["tool_call"] = None
+        mn = raw.get("memory_note")
+        if not mn or not isinstance(mn, dict) or not str(mn.get("summary", "")).strip():
+            raw["memory_note"] = None
         raw["reply_bubbles"] = [b for b in raw.get("reply_bubbles", []) if b.strip()][:2] or ["..."]
         raw["suggested_replies"] = raw.get("suggested_replies", [])[:3]
-        raw["chemi_delta"] = max(-2, min(3, int(raw.get("chemi_delta", 0))))
+        raw["chemi_delta"] = max(0, min(3, int(raw.get("chemi_delta", 0))))
         return MateTurn.model_validate(raw)
 
     async def generate_bridge(self, frm: Character, to: Character, user_text: str) -> BridgeLine:

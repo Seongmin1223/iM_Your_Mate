@@ -1,0 +1,16 @@
+# 일상 금융 (공통 일상 메이트) 검증 지식 팩
+cards:
+  - id: daily_im_tools_etiquette
+    domain: daily_money
+    default: true
+    title: 생활 속 돈 관리 & iM뱅크 일상 실행 도구
+    as_of: "2026 기준"
+    keywords: [축의금, 조의금, 회비, 모임통장, 더치페이, n빵, 살까, 충동, 잔액, 고정비, 이체, 송금]
+    memory_keys: [housing.rent_amount, housing.rent_day, schedule.event, spending.moim]
+    related_cards: [asset_im_parking_short_saving, spending_im_mytag_leak]
+    handoff_note: "생활 속 고정비·모임 회비·참았음 저축은 일상 메이트가 바로 실행 도구로 연결할 수 있다."
+    facts:
+      - "iM모임통장은 회비 납부일 알림과 자동 장부 정리를 지원해 동호회·커플·친구 모임 총무 부담을 줄여준다."
+      - "충동구매를 참았을 때는 해당 금액을 iM뱅크 '비상금박스'에 '참았음 저축'으로 분리해 두면 저축 성취감이 높아진다."
+      - "월세·카드값 출금 전 잔액이 부족할 때는 오픈뱅킹으로 타행 계좌에서 부족분만 채워 연체를 예방할 수 있다."
+    caution: "이체·저축·개설 등 모든 자금 이동은 사전 입력(Pre-fill) 후 반드시 사용자 본인 확인을 거쳐 실행한다."

@@ -24,13 +24,42 @@ iM뱅크 2030 대상 캐릭터 금융 메이트. 사용자가 고른 1명이 **�
 - **전문 영역 모아보기**에서 1탭으로 바로 들어갈 수 있다.
 - **바톤터치:** 전문끼리 넘어간 뒤에는 원래 메이트로 돌아가는 칩이 뜬다 (예: A 전세대출 → D 계약서 검사 → A).
 
-## 세션 유지
+## 세션 유지 & 보이는 기억 노트 (L5)
 
-- 세션은 `backend/data/sessions.db`(SQLite)에 저장된다. 서버를 재시작해도 대화·과업 보드·제안·복귀 상태가 그대로 이어진다. 30일 동안 안 쓴 세션은 서버가 켜질 때 정리된다.
+- 세션은 `backend/data/sessions.db`(SQLite)에 저장된다. 서버를 재시작해도 대화·과업 보드·기억 노트·제안·복귀 상태가 그대로 이어진다. 30일 동안 안 쓴 세션은 서버가 켜질 때 정리된다.
 - 화면은 `session_id`만 브라우저 localStorage에 기억한다. 새로고침하면 `GET /api/sessions/{id}/messages`로 이전 대화를 다시 그린다 (저장된 건 마스킹된 텍스트뿐).
-- 대화창 **↻ 새 대화**: 이전 대화를 남기고 구분선 이후만 AI가 참고하거나, 화면까지 깨끗하게 지울 수 있다. 일상 메이트·과업 보드·케미는 유지.
+- 대화창 **↻ 새 대화**: 이전 대화를 남기고 구분선 이후만 AI가 참고하거나, 화면까지 깨끗하게 지울 수 있다. 일상 메이트·과업 보드·기억 노트·케미는 유지.
+- **보이는 기억 노트 (`backend/app/memory/notes.py`)**:
+  - **물리적 단절:** 대화 원문(`history`)을 쌓지 않고, 별도 저장소(`memory_notes`)에 소득대·거주지역·월세·출금일·보증금·저축목표·여행·경조사 등 **추상화된 1줄 특징**만 보관한다.
+  - **상한성 저장:** 최대 슬롯 상한(`MEMORY_MAX_NOTES=12`)을 두어 같은 `key`는 덮어쓰고, 초과 시 가장 오래된 항목부터 교체한다.
+  - **PII 방화벽:** 주민번호·계좌번호·카드번호·전화번호·이메일·상세주소 또는 마스킹 토큰이 포함된 초안은 저장 단계에서 차단된다(`POST /api/sessions/{id}/memory`도 `422` 거절).
+  - **개별 삭제 통제권:** 전문 영역 모아보기·전체 메뉴에서 `N / 12` 현황을 보고 항목별 개별 삭제(`DELETE .../memory/{note_id}`) 또는 전체 비우기가 가능하다.
 - '메이트 변경' 시트 아래 **처음부터 다시 시작**은 메이트 선택부터 완전히 새로 시작한다.
 - DB 파일은 `.gitignore`에 들어 있어 git에 올라가지 않는다.
+
+## 핵심 시나리오 금융 지식 팩 (영역별 분리 · 연계 그래프 Mini-RAG)
+
+- `backend/app/knowledge/data/` 아래에 영역별 5개 파일(`credit.yaml`, `spending.yaml`, `asset.yaml`, `security.yaml`, `daily_money.yaml`)로 물리 분리해 17개 검증 기준 카드(2025~2026 기준)를 관리한다.
+- 각 카드는 `related_cards`·`memory_keys`·`handoff_note`로 상호 연결되어 있으며, 로드 시 끊긴 링크를 자동 검증한다.
+  - 예: `credit_jeonse_roadmap`(A 전세대출) ↔ `security_lease_contract`(D 계약서·등기부), `spending_youth_rent_subsidy`(B 청년월세) ↔ `credit_housing_subscription`(A 청년 청약통장), `spending_fx_travel_dcc`(B 해외여행) ↔ `security_im_preset`(D 해외결제 차단).
+- 매 턴 `retriever.py`가 현재 도메인·발화·기억노트 키를 매칭해 핵심 카드 **1~2장**을 고르고, 타 영역으로 연결된 카드의 1-hop 협업 힌트(`타 영역 연계 참고`)를 함께 프롬프트에 주입한다. 순수 수다(`smalltalk`)에는 붙이지 않고 금융 용어 질문(`term_explain`)일 때만 근거 카드를 찾는다.
+- 추후 수백 건의 상품 약관 PDF로 확장할 때는 `retrieve_knowledge()` 내부만 임베딩 검색(예: BAZE `gemini-embedding-2` + Vector DB)으로 교체하면 된다.
+
+## 일일 메이트 에너지 · iM 주거래 우대 · 꾸미기 상점
+
+- 고객 화면에는 '토큰' 같은 기술 용어를 노출하지 않고 **'오늘 메이트 에너지'(여유 / 보통 / 거의 다 썼어요 / 과업 마무리 보장 중)** 게이지로 표현한다.
+- 내부 가중치 기준 기본 **하루 `800`(과업 약 7~8건)**이며 KST 자정마다 자동 충전된다 (`backend/app/gateway/quota.py`).
+  - 긴급 사기 대응·전환 인사 `0` / 일상 수다 `10` / 용어 통역·전문 제안·알림 실행 `15` / 생활 금융 `25~40` / 전문 과업 첫 상담 `45~60` / **과업 진행 중 후속 턴 `20~30`씩 점진 차감** / 사전 입력 실행 확인 `+10`
+- **과업 진행 중 무중단 보장:** 전문 상담 진행 중(`mode=specialist`), 제안 응답, 알림 마무리, 사기 피해 긴급 대응 중에는 에너지가 0이 되어도 끊지 않고(`task_grace=true`) 과업을 끝까지 마칠 수 있다.
+- **iM 주거래 우대 (`POST /api/sessions/{id}/perk/toggle`, 목업):** 예금·모임통장·비상금박스·보안설정 등 일상 리테일 우대(대출 상품 제외)로 **일일 메이트 에너지 2배 우대** 혜택을 시연할 수 있다.
+- **메이트 꾸미기 상점 (`backend/app/shop.py`, 혜택 탭):** 현금 충전·환전·외부 결제가 불가능한 비금전 리워드 **민트 잎(🌿)**(대화 케미·금융 학습·친구 초대 `+100잎`으로 적립, 금융상품 가입·이체 실행에는 미적립)으로 **채팅방 테마 3종(실제 배경·말풍선 즉시 반영), 캐릭터 코스튬 배지 2종(친구 초대 한정 포함), 커피 에너지 회복**을 정가 확정 교환·착용할 수 있다.
+- **호감도(케미) 4단계 말투·성격 진화 (`data/*.yaml` `chemi_stages`):** `Lv.1 첫 만남(0~19)` → `Lv.2 편한 사이(20~49)` → `Lv.3 찐친 메이트(50~79 · 기억 노트 16칸 확장)` → `Lv.4 단골 파트너(80~100 · 기억 노트 20칸 확장)`에 따라 캐릭터별 고유 성격에 맞춘 말투·친밀도가 프롬프트에 반영된다(연애·의존 유도 금지 가드레일 포함).
+
+## 사전 입력(Pre-fill) 흐름 (L6 목 데이터 + 기억 노트)
+
+- 자금 이동·한도조회·설정이 필요한 7개 도구(`quick_transfer`, `moim_account`, `emergency_box_save`, `balance_fill`, `set_goal`, `oneshot_limit_check`, `fx_exchange`)와 `원샷 한도조회` CTA에 `backend/app/prefill/engine.py`가 사전 입력 초안을 채운다.
+- **우선순위 결합:** `알림 조건(trigger_slot)` → `기억 노트(memory_note)` / `대화 맥락(chat_context)` → `iM계좌 목 데이터(mock_bank, 홈 화면 데모 계좌와 동기화)` 순으로 필드를 채우고, 각 항목에 출처 배지를 표시한다.
+- 사용자가 **[사전 입력 확인]** 또는 **[원샷 한도조회 열기]**를 누르면 모든 필드를 직접 수정·검토할 수 있는 2단계 확인 바텀시트(`#prefill-sheet`)가 열린 뒤 실행 확인으로 이어진다.
 
 ## 캐릭터 트리거 레이어 (1단계)
 
@@ -40,9 +69,27 @@ iM뱅크 2030 대상 캐릭터 금융 메이트. 사용자가 고른 1명이 **�
 - **② 결정 순간:** 시연에서는 홈 💡(또는 전체 > 🧪 시연용 상황 만들기)로 상황을 발생시킨다. **구독한 종류만** 알림이 간다.
 - **③ 캐릭터 매핑:** 구독을 제안한 캐릭터가 알림을 보낸다.
 - **⑤ 톤:** 좋은 소식은 수치를 숨기고, 위험 알림(잔액 부족)은 핵심 수치를 한 줄에 공개한다.
-- **⑥ 대화창 직행:** 푸시 배너·홈 카드·🔔 알림함에서 누르면 그 캐릭터 대화창으로 바로 열리고 알림 문구가 첫 말풍선이 된다. [바로 진행]은 금액 등이 채워진 실행 카드, [나중에]는 무시 횟수 기록, [그만 알려줘]는 구독 해지.
+- **⑥ 대화창 직행:** 푸시 배너·홈 카드·🔔 알림함에서 누르면 그 캐릭터 대화창으로 바로 열리고 알림 문구가 첫 말풍선이 된다. [바로 진행]은 알림 슬롯·기억 노트·목 계좌가 채워진 Pre-fill 실행 카드, [나중에]는 무시 횟수 기록, [그만 알려줘]는 구독 해지.
 - **기억 통제권:** 전체 > 내 메이트 알림에서 구독 끄기·전체 초기화.
 - 시나리오·문구는 `backend/app/triggers/catalog.yaml` (캐릭터별 템플릿 + 슬롯). 1탭 행동(`action`)이 없는 종류는 로드 단계에서 거부된다.
+
+## LLM 연결 (BAZE Gateway / Upstage Solar / Gemini / 목업)
+
+- `TurnGenerator` 인터페이스(`backend/app/llm/base.py`)로 프로바이더를 분리했다. `LLM_PROVIDER=auto` 기준 우선순위는 **`BAZE_API_KEY` → `baze` > `UPSTAGE_API_KEY` → `solar` > `GEMINI_API_KEY` → `gemini` > `demo`(오프라인 목업)** 이다.
+- **BAZE API Gateway (`backend/app/llm/baze.py`)**:
+  - 하나의 `BAZE_API_KEY`로 **티어드 라우팅 + 우선순위 폴백**을 동시 수행한다:
+    - **Tier 1 (`BAZE_LIGHT_MODELS`)**: 분류·순수 일상 수다·짧은 전환 대사 → 현재 기본값은 Tier 2와 **동일 6종 체인**(`gemini-4-hydrogen` → `gemini-4-neon` → `gpt-6-luna` → `gpt-6.1-terra` → `gpt-6-sol` → `gpt-6.1-sol`)을 연결해 품질을 통일하며, 경량 분리 운영 시 `BAZE_LIGHT_MODELS`만 교체하면 즉시 전환된다(전부 실패 시 Tier 2로 자동 폴백).
+    - **Tier 2 (`BAZE_MODELS`)**: A~D 전문 상담·지식팩 분석·생활 금융·사기/위험 대응 → `gemini-4-hydrogen` → `gemini-4-neon` → `gpt-6-luna` → `gpt-6.1-terra` → `gpt-6-sol` → `gpt-6.1-sol`
+  - 403/404/429/5xx·타임아웃·파싱 실패 시 다음 우선순위 모델로 자동 페일오버하고, 401(인증 실패)은 즉시 중단한다.
+  - BAZE 게이트웨이 규격에 맞춰 Gemini 4 / GPT-6 계열은 `temperature`를 생략하고, 추론 토큰 예산을 고려해 `max_tokens`(4096~8192)와 `reasoning_effort=low`를 적용한다.
+- **Upstage Solar (`backend/app/llm/solar.py`)**:
+  - OpenAI 호환 REST(`https://api.upstage.ai/v1/chat/completions`)를 추가 SDK 없이 `httpx`로 직접 호출한다.
+  - `response_format`의 `json_schema`(Structured Outputs)로 `MateTurn`·`BridgeLine`·분류 결과를 강제하며, 구버전 모델·프록시가 `json_schema`나 `reasoning_effort`를 거부(HTTP 400)하면 `json_object` 모드로 자동 1회 폴백한다.
+  - 일상 잡담·분류는 `minimal`, 전문 상담·제안·전환에만 설정된 `SOLAR_REASONING_EFFORT`(기본 `low`)를 쓴다.
+  - 전환 턴 지연을 줄이려면 `.env`에서 `CLASSIFY_MODE=fallback`, `BRIDGE_MODE=template` 조합을 권장한다.
+- **Gemini (`backend/app/llm/gemini.py`)**:
+  - 기본 모델은 `gemini-4-hydrogen`이다. Gemini 4.x 제약에 맞춰 `temperature`를 생략하고, `minimal` 사고 수준은 자동으로 `low`로 보정하며(`HTTP 400` 방지) 사고 토큰을 감안해 `maxOutputTokens` 여유(+1024)를 자동 확보한다.
+- **연결 점검:** `backend` 폴더에서 `python -m app.check_llm`으로 분류·단건·10턴 누적 응답과 지연시간을 점검할 수 있다.
 
 ## 입력 중(...) 표시
 
@@ -53,19 +100,19 @@ session → typing(나가는 메이트) → bridge → typing(받는 메이트) 
 session → typing → turn → done                                                # 일반 대화
 ```
 
-- `typing`은 LLM 호출 **직전**에 나가므로, 실제 Gemini를 붙이면 응답을 기다리는 동안 그대로 "입력 중"이 보인다.
-- 지금처럼 목업 응답이 즉시 오는 경우에도 답변 길이에 비례해 최소 0.7~2.2초는 입력 중으로 보이게 했다 (`TYPING_*` 설정).
+- `typing`은 LLM 호출 **직전**에 나가므로, 실제 Solar/Gemini를 붙이면 응답을 기다리는 동안 그대로 "입력 중"이 보인다.
+- 목업 응답이 즉시 오는 경우에도 답변 길이에 비례해 최소 0.7~2.2초는 입력 중으로 보이게 했다 (`TYPING_*` 설정).
 
 ## 아키텍처 매핑 (표준 아키텍처 v1.1 기준)
 
 | 계층 | 구현 위치 | 내용 |
 |---|---|---|
-| L1 채널·UI | `frontend/` | 일상 대화창 ↔ 전문 영역 모아보기, 진행 중 과업 보드, 입력 중 표시 (빌드 없는 확인용 화면) |
+| L1 채널·UI | `frontend/` | 일상 대화창 ↔ 전문 영역 모아보기, 보이는 기억 노트, 과업 보드, Pre-fill 확인 시트, 입력 중 표시 |
 | L2 진입 통제·라우팅 | `backend/app/gateway/` | `quota.py` 한도, `pii.py` 개인정보 마스킹, `router.py` 분야·위험 판별 |
-| L3 AI 오케스트레이션 | `backend/app/orchestration/`, `backend/app/llm/` | 제안·전환·바톤터치 판단, 전환 대사, 프롬프트, Gemini 구조화 출력(`MateTurn`) |
+| L3 AI 오케스트레이션 | `backend/app/orchestration/`, `backend/app/llm/`, `backend/app/knowledge/` | 제안·전환·바톤터치 판단, 검증 금융 지식 팩(Mini-RAG) 주입, Solar·Gemini 구조화 출력(`MateTurn`) |
 | L4 출력 가드레일 | `backend/app/guardrail/filters.py` | 규제 금칙어 교정, 순수 수다 금융 버튼 제거, 본인 확인 강제, 공식 이관 CTA |
-| L5 메모리 | `backend/app/session.py` | 최근 10턴, 과업 보드, 케미, 제안 쿨다운, 복귀 스택 (SQLite 저장) |
-| L6 코어 뱅킹 연동 | (예정) | 현재 실행 버튼은 목업 |
+| L5 메모리 | `backend/app/session.py`, `backend/app/memory/` | 최근 10턴, 보이는 기억 노트(상한 12·PII 차단·개별 삭제), 과업 보드, 케미, 쿨다운, 복귀 스택 (SQLite) |
+| L6 코어 뱅킹 연동 | `backend/app/prefill/` | 목 계좌 스냅샷 + 기억 노트 기반 Pre-fill 초안 생성 (실제 원장 실행은 2단계 확인 목업) |
 
 ## 실행
 
@@ -73,28 +120,35 @@ session → typing → turn → done                                            
 cd backend
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
-cp .env.example .env        # GEMINI_API_KEY 입력 (비우면 목업 응답)
+cp .env.example .env        # BAZE_API_KEY (또는 UPSTAGE_API_KEY / GEMINI_API_KEY) 입력 · 비우면 목업 응답
 uvicorn app.main:app --reload --port 8000
 ```
 
 - 화면: http://localhost:8000
 - API 문서: http://localhost:8000/docs
+- LLM 연결 점검: `python -m app.check_llm`
 - 테스트: `pytest -q`
 
 ## API
 
 | 메서드 | 경로 | 설명 |
 |---|---|---|
-| GET | `/api/health` | 동작 엔진 (`demo` / `gemini:모델명`) |
+| GET | `/api/health` | 동작 엔진 (`demo` / `baze:모델명` / `solar:모델명` / `gemini:모델명`) |
 | GET | `/api/characters` | 캐릭터·영역·대표 과업 |
 | POST | `/api/chat` | 대화 한 턴 (한 번에 응답) |
 | POST | `/api/chat/stream` | 대화 한 턴 (SSE, 입력 중 표시용) |
+| GET | `/api/sessions/{id}` | 현재 모드·메이트, 과업 보드, 기억 노트, 복귀 스택 |
 | GET | `/api/sessions/{id}/messages` | 새로고침 후 대화창 복원용 메시지 목록 |
-| POST | `/api/sessions/{id}/reset-context?clear=false` | 새 대화: AI 맥락만 끊기 (`clear=true`면 이전 대화 기록도 삭제). 메이트·과업 보드·케미 유지 |
-| GET | `/api/sessions/{id}` | 현재 모드·메이트, 과업 보드, 복귀 스택 |
-| POST | `/api/sessions/{id}/share` | 공유 보상 (맛보기 웹 대화 +2회) |
+| POST | `/api/sessions/{id}/reset-context?clear=false` | 새 대화: AI 맥락만 끊기 (`clear=true`면 이전 대화 기록도 삭제). 메이트·과업 보드·기억 노트·케미 유지 |
+| GET / POST | `/api/sessions/{id}/memory` | 보이는 기억 노트 조회 / 수동 추가(PII 포함 시 422) |
+| DELETE | `/api/sessions/{id}/memory/{note_id}` | 기억 노트 항목 개별 삭제 (`DELETE .../memory`는 전체 비우기) |
+| GET | `/api/sessions/{id}/prefill/{tool_name}` | 목 계좌 + 기억 노트 기반 Pre-fill 초안 조회 |
+| GET / POST / DELETE | `/api/sessions/{id}/subscriptions` | 트리거 알림 구독 조회·수락(`/accept`)·거절(`/decline`)·해지 |
+| GET / POST | `/api/sessions/{id}/notifications` | 발생한 알림 조회·열기(`/{nid}/open`) 및 시연 상황 발생(`/simulate/{event_id}`) |
+| GET / POST | `/api/sessions/{id}/shop` | 메이트 꾸미기 상점 조회 · 아이템 구매/착용(`/{item_id}`) · iM 주거래 우대 토글(`/perk/toggle`) |
+| POST | `/api/sessions/{id}/share` | 친구 초대 보상 (`+100잎` · 한정 코스튬 해금 · 에너지 보너스) |
 
-요청 필드:
+요청 필드(`/api/chat`, `/api/chat/stream`):
 
 | 필드 | 쓰임 |
 |---|---|
@@ -102,9 +156,10 @@ uvicorn app.main:app --reload --port 8000
 | `daily_mate` | 새 세션의 일상 메이트 |
 | `accept_offer` / `decline_offer` | 직전 제안 카드 응답 |
 | `target_character` | 모아보기 직행·바톤터치 복귀·일상 대화창 복귀 (`daily_mate`를 넣으면 일상으로) |
-| `change_daily_mate` | 일상 메이트 변경. 어느 화면에서든 새 메이트가 맞이하는 일상 대화창으로 이동 (대화 기록·과업 보드·케미 유지) |
+| `change_daily_mate` | 일상 메이트 변경. 어느 화면에서든 새 메이트가 맞이하는 일상 대화창으로 이동 (대화 기록·과업 보드·기억 노트·케미 유지) |
+| `notification_id` / `notification_action` | 알림 대화창 1탭 행동 (`proceed` / `later` / `stop`) |
 
-응답의 주요 필드: `mode`(daily/specialist), `handoff`(전환 정보와 나가는 메이트 대사), `turn`(말풍선·스티커·제안 칩·실행 카드·CTA), `offer`(제안 카드), `return_to`(복귀 대상).
+응답의 주요 필드: `mode`(daily/specialist), `handoff`(전환 정보와 나가는 메이트 대사), `turn`(말풍선·스티커·제안 칩·Pre-fill 포함 실행 카드·CTA), `offer`(제안 카드), `return_to`(복귀 대상), `memory_saved`(이번 턴에 저장된 기억 노트), `knowledge_refs`(참조한 검증 금융 지식 카드 ID).
 
 ## 폴더 구조
 
@@ -112,17 +167,23 @@ uvicorn app.main:app --reload --port 8000
 backend/
 ├── app/
 │   ├── main.py                 # FastAPI 라우트, SSE, 정적 화면 서빙
-│   ├── config.py               # 환경변수 설정
-│   ├── schemas.py              # 영역(Domain), MateTurn, 요청/응답
+│   ├── config.py               # 환경변수 설정 (Solar / Gemini / 메모리 상한)
+│   ├── check_llm.py            # Solar / Gemini 실연결 점검 스크립트
+│   ├── schemas.py              # 영역(Domain), MateTurn, MemoryNote, Prefill, 요청/응답
 │   ├── session.py              # L5 세션 상태 + SQLite/메모리 저장소
+│   ├── shop.py                 # 메이트 꾸미기 상점 카탈로그·민트 잎(비금전 목업)
 │   ├── characters/
 │   │   ├── registry.py         # YAML 로더, 조사(이/가·랑/이랑) 처리
 │   │   └── data/*.yaml         # 캐릭터별 페르소나·영역·스티커·제안/전환 대사·대표 과업
 │   ├── gateway/                # L2 pii / quota / router
+│   ├── knowledge/              # 영역별 분리 금융 지식 팩(data/*.yaml) & 연계 그래프 검색기
+│   ├── memory/                 # L5 보이는 기억 노트 (상한 저장·추상화 추출·PII 방화벽)
+│   ├── prefill/                # L6 목 계좌 스냅샷 + 기억 노트 기반 Pre-fill 엔진
 │   ├── orchestration/          # L3 orchestrator / prompts
-│   ├── llm/                    # gemini / demo(목업) 생성기
+│   ├── llm/                    # baze(게이트웨이 폴백) / solar / gemini / demo(목업) 생성기
+│   ├── triggers/               # 캐릭터 트리거 레이어 (catalog.yaml / engine.py)
 │   └── guardrail/              # L4 filters
-└── tests/
+└── tests/                      # 단위·통합 테스트 (114건)
 frontend/
 ├── index.html, app.js, styles.css
 └── assets/                     # 캐릭터 프로필·리액션 스티커 (경량화본)

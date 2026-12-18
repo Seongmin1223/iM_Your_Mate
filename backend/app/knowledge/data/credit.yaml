@@ -1,0 +1,62 @@
+# A. 대출·신용·주거자금 (똑디 선배) 검증 금융 지식 팩
+cards:
+  - id: credit_stress_dsr_3
+    domain: credit
+    default: false
+    title: 스트레스 DSR 3단계 & 마이너스통장 한도 관리
+    as_of: "2025.07 시행 기준"
+    keywords: [dsr, 스트레스, 마통, 마이너스, 할부, 카드론, 한도, 대출, 부채]
+    memory_keys: [profile.income_band, housing.deposit]
+    related_cards: [credit_jeonse_roadmap, credit_score_and_rate_cut]
+    handoff_note: "기존 마이너스통장·할부가 대출 한도에 미치는 DSR 영향 정리는 A 영역(똑디 선배)에서 함께 볼 수 있다."
+    facts:
+      - "2025년 7월 시행된 스트레스 DSR 3단계는 향후 금리 상승 위험을 반영해 가산금리(스트레스 금리) 1.5%를 적용해 대출 한도를 심사한다(주담대·1억 초과 신용대출·기타대출 적용)."
+      - "실제 내는 이자가 오르는 것은 아니지만 심사 금리가 올라가 대출 가능 한도가 줄어들 수 있다."
+      - "잔액이 0원인 미사용 마이너스통장도 '약정 한도 전액'이 부채로 산정되므로 심사 전 불필요한 마통 해지·한도 감액을 먼저 점검한다."
+      - "카드 장기할부·현금서비스·카드론도 총부채원리금상환비율(DSR)에 영향을 준다."
+    caution: "예상 한도 금액이나 승인 가능 여부는 절대 단정하지 말고, iM뱅크 공식 '원샷한도조회(iM원샷대출한도조회)'로 안내한다."
+
+  - id: credit_jeonse_roadmap
+    domain: credit
+    default: true
+    title: 2030 전월세·주거자금 준비 4단계 & iM 원샷한도조회
+    as_of: "2026 기준"
+    keywords: [전세, 전세대출, 이사, 보증금, 자취방, 만기, 버팀목, 디딤돌, 주거자금, 원샷]
+    memory_keys: [housing.deposit, housing.move_plan, profile.income_band, profile.region]
+    related_cards: [credit_stress_dsr_3, security_lease_contract]
+    handoff_note: "전월세 자금 로드맵과 공식 원샷한도조회 준비는 A 영역(똑디 선배)과 이어서 볼 수 있다."
+    facts:
+      - "주거자금 준비 순서는 ① 연 소득·기존 부채·필요 보증금 정리 ② 월세 vs 전세(이자+관리비+보증료) 총 주거비 비교 ③ 등기부·계약서 특약 확인(iM꺽정 협업) ④ iM뱅크 '원샷한도조회'로 공식 한도·금리 확인이다."
+      - "청년 버팀목 전세자금·디딤돌 등 정책금융은 소득·자산·주택면적·임차보증금 요건이 매년 보완되므로 최신 주택도시기금 공고와 공식 심사로 자격 여부를 확인해야 한다."
+      - "iM원샷대출한도조회는 iM뱅크 앱에서 여러 대출 상품의 한도와 금리를 비대면으로 한 번에 비교·조회하는 공식 서비스다."
+    caution: "개인별 정확한 한도·금리·승인 여부는 공식 심사 결과에 따르며 채팅에서 확정하지 않는다."
+
+  - id: credit_score_and_rate_cut
+    domain: credit
+    default: false
+    title: 신용점수 관리 3원칙 & 금리인하요구권
+    as_of: "2026 기준"
+    keywords: [신용점수, 신용, 연체, 금리인하, 대환, 갈아타기, 납부내역, 체크카드]
+    memory_keys: [profile.income_band]
+    related_cards: [credit_stress_dsr_3]
+    handoff_note: "신용점수 관리 및 금리인하요구권·대환 비교는 A 영역(똑디 선배)에서 확인할 수 있다."
+    facts:
+      - "신용점수 개선 기본 3원칙: ① 카드값·대출·통신비 연체 0건 유지 ② 체크카드 꾸준한 사용 및 신용카드 한도 대비 과도한 사용률 낮추기 ③ 통신비·건강보험료·국민연금 등 비금융 성실납부내역을 KCB·NICE에 제출하기."
+      - "취업·승진·이직·소득 증가·신용점수 상승 등 신용상태가 뚜렷하게 개선되면 기존 대출에 대해 '금리인하요구권'을 신청해 볼 수 있다."
+      - "대환대출을 검토할 때는 새 금리뿐 아니라 기존 대출의 중도상환수수료와 부대비용을 함께 비교해야 한다."
+    caution: "점수 상승폭이나 금리인하 승인 여부는 평가사·은행 심사 기준에 따라 달라짐을 명시한다."
+
+  - id: credit_housing_subscription
+    domain: credit
+    default: false
+    title: 2030 주택청약 전략 & 청년 청약통장
+    as_of: "2026 기준"
+    keywords: [청약, 주택청약, 가점, 특별공급, 추첨제, 무주택, 청약통장]
+    memory_keys: [profile.region, housing.move_plan]
+    related_cards: [spending_youth_rent_subsidy, asset_im_parking_short_saving]
+    handoff_note: "청년 주택청약종합저축 준비 및 2030 청약 전략은 A 영역(똑디 선배)과 함께 정리할 수 있다."
+    facts:
+      - "청약 가점은 ① 무주택 기간 ② 부양가족 수 ③ 청약통장 가입 기간 3요소로 계산된다."
+      - "가점이 낮은 2030 세대는 일반 가점제보다 생애최초·신혼부부 등 특별공급과 추첨제 물량을 함께 노리는 전략이 현실적이다."
+      - "청년 주택청약종합저축 가입은 청약뿐 아니라 '청년월세 특별지원' 등 청년 주거 정책의 필수 요건으로도 연동되므로 일찍 만들어 두는 편이 유리하다."
+    caution: "단지별 당첨 가능성이나 자격 확정은 청약홈 공고문으로 최종 확인하도록 안내한다."

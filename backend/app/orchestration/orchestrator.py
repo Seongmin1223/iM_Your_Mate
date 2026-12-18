@@ -12,19 +12,27 @@ from __future__ import annotations
 
 import logging
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
-from ..characters.registry import Character, CharacterRegistry, fill_names, josa, split_narration
+from ..characters.registry import (
+    Character, CharacterRegistry, chemi_stage_for, effective_memory_limit, fill_names, josa, split_narration,
+)
+from ..shop import SHOP_ITEMS
 from ..config import Settings
 from ..gateway.pii import mask_pii
-from ..gateway.router import has_damage, has_fraud_signal, is_closing, route, wants_daily
+from ..gateway.quota import estimate_turn_tokens, quota_left, today_kst
+from ..gateway.router import detect_character_summon, has_damage, has_fraud_signal, is_closing, route, wants_daily
 from ..guardrail.filters import apply_guardrails
+from ..journeys import track_journey_from_turn
+from ..knowledge.retriever import format_knowledge_blocks, retrieve_knowledge
 from ..llm.base import Situation, TurnContext, TurnGenerator
 from ..llm.demo import retry_turn
+from ..memory.notes import extract_memory_drafts, upsert_memory_note
+from ..prefill.engine import build_prefill, infer_action_tool
 from ..schemas import (
-    SPECIALIST_DOMAINS, BridgeLine, ChatRequest, Domain, HandoffEvent, HandoffOffer, MateTurn, Notification,
-    RouteDecision,
+    SPECIALIST_DOMAINS, BridgeLine, ChatRequest, Domain, HandoffEvent, HandoffOffer, MateTurn, MemoryNote,
+    Notification, RouteDecision,
 )
 from ..triggers.engine import TriggerEngine
 from ..session import Message, PendingOffer, SessionState
@@ -49,6 +57,12 @@ class TurnResult:
     notes: list[str]
     engine: str
     notification: Notification | None = None
+    memory_saved: list[MemoryNote] = field(default_factory=list)
+    knowledge_refs: list[str] = field(default_factory=list)
+    token_cost: int = 0
+    token_label: str = ""
+    task_grace: bool = False
+    newly_unlocked: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -113,6 +127,16 @@ class Orchestrator:
         owner = self.registry.owner_of(Domain.SECURITY)
         return _Switch(owner, "risk") if owner and owner != state.active_character else None
 
+    def _summon_switch(self, state: SessionState, summoned: str | None) -> _Switch | None:
+        """사용자가 '우디 불러줘'처럼 특정 메이트를 직접 호명하면 즉시 바톤터치한다."""
+        if not summoned or summoned == state.active_character or summoned not in self.registry:
+            return None
+        if summoned == state.daily_mate and state.mode == "specialist":
+            return _Switch(summoned, "daily", with_bridge=True)
+        if state.return_stack and summoned == state.return_stack[-1]:
+            return _Switch(summoned, "return", with_bridge=True)
+        return _Switch(summoned, "direct", with_bridge=True)
+
     def _offer_for(self, state: SessionState, decision: RouteDecision) -> HandoffOffer | None:
         if decision.domain not in SPECIALIST_DOMAINS:
             return None
@@ -175,12 +199,23 @@ class Orchestrator:
         state.history.append(Message(role="user", text=label))
         await send("typing", {"character": n.owner})
         turn = self.triggers.handle_action(state, n.id, req.notification_action)  # type: ignore[arg-type]
-        state.turns_used += 1
+        if turn.tool_call and turn.tool_call.prefill is None:
+            turn.tool_call.prefill = build_prefill(
+                turn.tool_call.name, memory_notes=state.memory_notes, slots=n.slots,
+            )
+        today = today_kst()
+        before_left = quota_left(state, self.settings, today=today)
+        token_cost, token_label = estimate_turn_tokens(
+            domain=Domain.SMALLTALK, situation="chat", notification_action=req.notification_action,
+        )
+        state.record_turn(today, tokens=token_cost)
         return TurnResult(
             active=state.active_character, mode=state.mode, handoff=None, turn=turn, offer=None,
             return_to=state.return_stack[-1] if state.return_stack else None,
             route=RouteDecision(domain=Domain.SMALLTALK, confidence=1.0, source="forced"),
             notes=[], engine="trigger-template", notification=n,
+            token_cost=token_cost, token_label=token_label,
+            task_grace=(before_left == 0),
         )
 
     @staticmethod
@@ -241,8 +276,11 @@ class Orchestrator:
             decision.risk_tags.append("fraud_damage")
 
         # 3) 전환 판단
-        switch = (self._switch_for_request(state, req, pending) or self._risk_switch(state, decision)
-                  or self._end_specialist(state, decision, masked.text))
+        summoned = detect_character_summon(masked.text)
+        switch = (self._switch_for_request(state, req, pending)
+                  or self._risk_switch(state, decision)
+                  or self._summon_switch(state, summoned)
+                  or (None if summoned == state.active_character else self._end_specialist(state, decision, masked.text)))
         prev_id = state.active_character
         handoff: HandoffEvent | None = None
         handoff_from: Character | None = None
@@ -264,11 +302,11 @@ class Orchestrator:
             if switch.reason == "mate_change":
                 old_mate = self.registry[state.daily_mate]
                 state.daily_mate = switch.to
-                state.mode, state.return_stack = "daily", []
+                state.mode, state.return_stack, state.task_turns = "daily", [], 0
                 situation = "chat" if message else "mate_greeting"
                 handoff_from = old_mate if situation == "mate_greeting" else None
             elif switch.reason == "daily":
-                state.mode, state.return_stack = "daily", []
+                state.mode, state.return_stack, state.task_turns = "daily", [], 0
                 # '돌아갈래'만 했으면 환영 인사, 다른 얘기를 꺼냈으면 그 얘기에 답한다
                 situation = "chat" if message and not wants_daily(message) else "welcome_back"
             else:
@@ -276,6 +314,8 @@ class Orchestrator:
                     state.return_stack.pop()
                 elif state.mode == "specialist" and prev_id != switch.to:
                     state.return_stack.append(prev_id)
+                if state.mode != "specialist" or prev_id != switch.to:
+                    state.task_turns = 0
                 state.mode = "specialist"
                 if switch.reason == "direct" and not message:
                     situation = "entry"
@@ -307,6 +347,8 @@ class Orchestrator:
                                    to=self.registry[offer.to_character].name) if offer else None),
             offer_urgent=bool(offer and offer.urgent),
             checklist=state.checklist,
+            memory_notes=list(state.memory_notes),
+            chemi_score=state.chemi.get(char.id, 0),
         )
         if situation in ("entry", "welcome_back", "mate_greeting"):
             # 입장 인사는 그 캐릭터 본인 영역 기준으로 쓴다
@@ -316,10 +358,25 @@ class Orchestrator:
             # 전문 메이트로 넘어왔으면 그 메이트 영역 기준으로 답한다 (예: 'D 검사 끝, 다시 A')
             ctx.route = decision.model_copy(update={"domain": char.domains[0], "source": "carry"})
 
+        # 핵심 시나리오 검증 금융 지식 팩 검색·주입 (경량 Mini-RAG)
+        cards = retrieve_knowledge(
+            ctx.route.domain,
+            ctx.user_text,
+            memory_notes=state.memory_notes,
+            risk_tags=ctx.route.risk_tags,
+        )
+        ctx.knowledge_blocks = format_knowledge_blocks(cards)
+        knowledge_refs = [card.id for card in cards]
+
         await send("typing", {"character": char.id})
         raw_turn, engine, error = await self._generate(ctx)
-        guarded = apply_guardrails(raw_turn, character=char, route=ctx.route, mode=state.mode,
-                                   offering=offer is not None)
+        guarded = apply_guardrails(
+            raw_turn, character=char, route=ctx.route, mode=state.mode,
+            offering=offer is not None,
+            user_text=ctx.user_text,
+            chemi_score=ctx.chemi_score,
+            decline_context=bool(req.decline_offer),
+        )
         notes += guarded.notes
         if error:
             notes.append(f"LLM 오류로 목업 응답 사용: {error}")
@@ -336,6 +393,42 @@ class Orchestrator:
             turn.handoff_cta = "none"  # 입장 인사에는 실행 버튼을 달지 않는다
 
         # 5) L5 상태 갱신 (원문이 아닌 마스킹된 텍스트만 저장)
+        memory_saved: list[MemoryNote] = []
+        rule_drafts = extract_memory_drafts(masked.text) if masked.text else []
+        drafts = list(rule_drafts)
+        if turn.memory_note:
+            # 규칙 추출로 이미 같은 값들이 저장됐다면 중복 합본 LLM 메모는 건너뛴다
+            rule_vals = {d.value for d in rule_drafts if d.value}
+            overlap = sum(1 for v in rule_vals if v and v.replace(" ", "") in turn.memory_note.summary.replace(" ", ""))
+            if not (rule_drafts and overlap >= 2):
+                drafts.append(turn.memory_note)
+        mem_cap = effective_memory_limit(self.settings.memory_max_notes, state.chemi)
+        for draft in drafts:
+            saved_note = upsert_memory_note(
+                state.memory_notes,
+                draft,
+                source_character=char.id,  # type: ignore[arg-type]
+                turn=state.turns_used,
+                max_notes=mem_cap,
+            )
+            if saved_note and all(x.id != saved_note.id for x in memory_saved):
+                memory_saved.append(saved_note)
+
+        # 자연어 송금·저축·환전 등 실행 요청인데 LLM이 tool_call을 누락한 경우 안전하게 보강
+        if (turn.tool_call is None and situation == "chat" and not offer
+                and "fraud_damage" not in decision.risk_tags):
+            inferred = infer_action_tool(user_text, " ".join(turn.reply_bubbles))
+            if inferred is not None:
+                turn.tool_call = inferred
+
+        # 실행 도구가 있으면 L6 목 뱅킹 데이터 + L5 기억 노트로 사전 입력(Pre-fill) 채우기
+        if turn.tool_call and turn.tool_call.prefill is None:
+            turn.tool_call.prefill = build_prefill(
+                turn.tool_call.name,
+                memory_notes=state.memory_notes,
+                user_text=user_text,
+            )
+
         if masked.text:
             state.history.append(Message(role="user", text=masked.text))
         if handoff and handoff.bridge:
@@ -346,11 +439,52 @@ class Orchestrator:
                                                turn_index=state.turns_used)
         if turn.checklist_add and turn.checklist_add not in state.checklist:
             state.checklist.append(turn.checklist_add)
+        track_journey_from_turn(
+            state.journeys,
+            domain=ctx.route.domain,
+            user_text=masked.text,
+            tool_name=turn.tool_call.name if turn.tool_call else None,
+            cta=turn.handoff_cta,
+        )
+        before_chemi = state.chemi.get(char.id, 0)
+        before_lv, _, _ = chemi_stage_for(before_chemi)
         state.add_chemi(char.id, turn.chemi_delta)
-        state.turns_used += 1
+        after_chemi = state.chemi.get(char.id, 0)
+        after_lv, _, _ = chemi_stage_for(after_chemi)
+        newly_unlocked: list[str] = []
+        if after_lv > before_lv:
+            if before_lv < 2 <= after_lv:
+                newly_unlocked.append(f"{char.name} '졸림' 표정 해금")
+            if before_lv < 3 <= after_lv:
+                newly_unlocked.append(f"{char.name} '녹초' 표정 해금")
+            for it in SHOP_ITEMS:
+                if it.kind == "costume" and it.character == char.id and it.chemi_required > 0:
+                    if before_chemi < it.chemi_required <= after_chemi:
+                        newly_unlocked.append(f"코스튬 '{it.name}' 무료 해금")
+        today = today_kst()
+        before_left = quota_left(state, self.settings, today=today)
+        token_cost, token_label = estimate_turn_tokens(
+            domain=ctx.route.domain,
+            situation=situation,
+            risk_tags=ctx.route.risk_tags,
+            has_tool=turn.tool_call is not None,
+            handoff_cta=turn.handoff_cta,
+            has_knowledge=bool(knowledge_refs),
+            task_step=state.task_turns if state.mode == "specialist" else 0,
+        )
+        state.record_turn(today, tokens=token_cost)
+        if state.mode == "specialist" and situation == "chat":
+            state.task_turns += 1
+        after_left = quota_left(state, self.settings, today=today)
+        task_grace = bool(
+            after_left == 0 and (before_left == 0 or state.mode == "specialist")
+        )
 
         return TurnResult(
             active=char.id, mode=state.mode, handoff=handoff, turn=turn, offer=offer,
             return_to=state.return_stack[-1] if state.return_stack else None,
             route=decision, notes=notes, engine=engine,
+            memory_saved=memory_saved, knowledge_refs=knowledge_refs,
+            token_cost=token_cost, token_label=token_label, task_grace=task_grace,
+            newly_unlocked=newly_unlocked,
         )

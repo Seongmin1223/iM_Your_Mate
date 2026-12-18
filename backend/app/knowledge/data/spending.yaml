@@ -1,0 +1,61 @@
+# B. 소비·청년혜택·여행 (단디 선배) 검증 금융 지식 팩
+cards:
+  - id: spending_youth_rent_subsidy
+    domain: spending
+    default: false
+    title: 청년월세 특별지원 (2026 지속사업 개편)
+    as_of: "2026 기준"
+    keywords: [청년월세, 지원금, 월세지원, 청년혜택, 이사비, 교통비, 복지로]
+    memory_keys: [profile.region, profile.income_band, housing.rent_amount]
+    related_cards: [spending_rent_tax_credit, credit_housing_subscription]
+    handoff_note: "청년월세 특별지원(월 최대 20만 원×24개월) 및 지자체 혜택 확인은 B 영역(단디 선배)으로 연계할 수 있다."
+    facts:
+      - "청년월세 특별지원은 2026년 지속사업으로 개편되어 상시 신청이 가능하며, 무주택 독립 청년에게 월 최대 20만 원씩 최장 24개월(총 480만 원)까지 현금 지원한다."
+      - "기본 대상: 만 19~34세 독립 거주 무주택 청년, 청년가구 기준 중위소득 60% 이하이면서 원가구(부모 등) 기준 중위소득 100% 이하."
+      - "청년 주택청약종합저축 가입이 필수 요건이며, 지자체별(대구·서울 등) 청년 이사비·교통비 환급 사업은 거주지 공고와 함께 확인할 수 있다."
+    caution: "정확한 소득·재산 산정과 최종 지급 여부는 복지로 및 관할 지자체 공식 공고에서 확인한다."
+
+  - id: spending_rent_tax_credit
+    domain: spending
+    default: false
+    title: 월세 세액공제 기준 (총급여 8,000만 원·연 1,400만 원 한도)
+    as_of: "2025~2026 세법 기준"
+    keywords: [세액공제, 연말정산, 월세, 이체확인증, 확정일자, 홈택스, 공제]
+    memory_keys: [profile.income_band, housing.rent_amount, housing.rent_day]
+    related_cards: [spending_youth_rent_subsidy, security_lease_contract]
+    handoff_note: "월세 세액공제(총급여 8,000만 원 이하·연 1,400만 원 한도) 서류 준비는 B 영역(단디 선배)과 이어서 볼 수 있다."
+    facts:
+      - "무주택 세대주(조건 충족 시 세대원 포함) 중 총급여 8,000만 원 이하(종합소득금액 7,000만 원 이하) 근로자가 대상이다."
+      - "공제율은 총급여 5,500만 원 이하 17%, 5,500만 원 초과~8,000만 원 이하 15%이며, 연간 공제 대상 월세 납입 한도는 1,400만 원이다."
+      - "집주인 동의가 필요 없으며, ① 주민등록등본 ② 임대차계약서 사본 ③ 계좌이체 영수증(이체확인증)을 준비해 연말정산 또는 경정청구(지난 연도분)로 신청할 수 있다."
+    caution: "주택 규모·기준시가 요건과 전입신고 여부는 홈택스·국세청 최신 안내로 최종 확인하도록 안내한다."
+
+  - id: spending_im_mytag_leak
+    domain: spending
+    default: true
+    title: 2030 소비 누수 점검 & iM뱅크 #마이태그
+    as_of: "2026 기준"
+    keywords: [카드값, 카드, 마이태그, 구독, 소비, 배달, 카페, 편의점, 혜택]
+    memory_keys: [spending.moim]
+    related_cards: [daily_im_tools_etiquette, asset_im_parking_short_saving]
+    handoff_note: "카드값 누수 점검과 iM뱅크 #마이태그 혜택 조합은 B 영역(단디 선배)에서 정리할 수 있다."
+    facts:
+      - "2030 카드값 급증의 흔한 원인은 ① 안 쓰는 정기구독료 ② 간편결제 자동결제 ③ 배달·카페 소액 결제 누적 3가지다."
+      - "iM뱅크 앱에서는 BC카드 개인 회원용 맞춤형 혜택 서비스인 '#마이태그'를 연동해 배달·카페·편의점·온라인쇼핑 등 내 소비 패턴에 맞는 할인·캐시백을 직접 태그해 적용할 수 있다."
+      - "혜택은 결제 전에 미리 태그해 두어야 적용되므로 월초 소비 카테고리 점검과 함께 확인하는 것이 좋다."
+    caution: "특정 신용카드 신규 발급을 강권하지 말고 현재 소비 패턴에 맞는 혜택 활용 중심으로 안내한다."
+
+  - id: spending_fx_travel_dcc
+    domain: spending
+    default: false
+    title: 해외여행 환전 & 원화결제(DCC) 수수료 차단
+    as_of: "2026 기준"
+    keywords: [환전, 여행, 오사카, 일본, 엔화, 달러, dcc, 원화결제, 여행자보험, 워홀]
+    memory_keys: [goal.travel, goal.travel_budget]
+    related_cards: [security_im_preset, spending_im_mytag_leak]
+    handoff_note: "해외여행 환전 예산·DCC 수수료 차단은 B 영역(단디 선배)에서 함께 짤 수 있다."
+    facts:
+      - "해외 가맹점·ATM에서 '원화(KRW)로 결제할까요?'(DCC, 자국통화결제)를 선택하면 3~8% 수준의 추가 수수료가 붙으므로 반드시 현지 통화로 결제한다."
+      - "여행 전 카드사·은행 앱에서 '해외 원화결제(DCC) 차단 서비스'를 미리 켜 두면 실수를 막을 수 있다."
+      - "환전은 공항 현장보다 모바일 비대면 환전을 활용하면 환율 우대에 유리하며, 단기 여행자보험은 해외 의료비와 휴대품 손해 보장 범위를 함께 본다."
+    caution: "환율 등락을 예측해 매수 시점을 단정하지 않고, 예산 범위 내 분할 환전·우대 활용으로 안내한다."

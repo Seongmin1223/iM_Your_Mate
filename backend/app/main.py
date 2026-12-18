@@ -12,23 +12,35 @@ import time
 from pathlib import Path
 from typing import Any, AsyncIterator
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from .characters.registry import CharacterRegistry, load_registry
+from .characters.registry import CharacterRegistry, chemi_stage_for, effective_memory_limit, load_registry
 from .config import Settings
-from .gateway.quota import can_chat, quota_left
+from .gateway.quota import (
+    PREFILL_CONFIRM_LABEL, PREFILL_CONFIRM_TOKENS, can_chat, quota_left, quota_limit, today_kst,
+)
+from .journeys import (
+    JOURNEYS_BY_ID,
+    serialize_journeys,
+    track_journey_from_prefill_confirm,
+    track_journey_from_prefill_draft,
+    track_journey_from_subscription,
+)
 from .llm.base import TurnGenerator
 from .llm.demo import DemoGenerator
+from .memory.notes import remove_memory_note, upsert_memory_note
 from .orchestration.orchestrator import Orchestrator, TurnResult
-from .schemas import Domain, RouteDecision
+from .prefill.engine import build_prefill
+from .schemas import Domain, MemoryNote, MemoryNoteDraft, PrefillPayload, RouteDecision, ToolName
 from .schemas import (
     CharacterPublic, ChatRequest, ChatResponse, Notification, SessionMessage, SessionView, Subscription,
     TriggerEvent,
 )
 from .session import MemorySessionStore, SessionState, SessionStore, SqliteSessionStore
+from .shop import ITEMS_BY_ID, SHOP_ITEMS, is_free_unlocked, total_leaves
 
 # 콘솔에서 LLM 호출 시간·실패 이유를 볼 수 있게 app 로거 출력
 _app_log = logging.getLogger("app")
@@ -39,10 +51,31 @@ if not _app_log.handlers:
     _app_log.setLevel(logging.INFO)
 
 FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
-QUOTA_MESSAGE = "오늘 체험 대화를 다 썼어요. 친구에게 공유하면 2회 더 대화할 수 있어요."
+QUOTA_MESSAGE = "오늘 메이트가 열심히 일해서 잠깐 쉬고 있어요. 내일 다시 충전되며, 혜택 탭에서 iM 주거래 우대나 커피 선물로 바로 회복할 수 있어요."
 
 
 def build_generator(settings: Settings) -> TurnGenerator:
+    if settings.resolved_provider == "baze":
+        from .llm.baze import BazeGenerator
+        return BazeGenerator(
+            settings.baze_api_key,
+            settings.baze_models,
+            settings.llm_timeout_sec,
+            base_url=settings.baze_base_url,
+            light_models=settings.baze_light_models,
+            classify_models=settings.baze_classify_models,
+            reasoning_effort=settings.baze_reasoning_effort,
+        )
+    if settings.resolved_provider == "solar":
+        from .llm.solar import SolarGenerator
+        return SolarGenerator(
+            settings.upstage_api_key,
+            settings.solar_model,
+            settings.llm_timeout_sec,
+            base_url=settings.solar_base_url,
+            classify_model=settings.solar_classify_model,
+            reasoning_effort=settings.solar_reasoning_effort,
+        )
     if settings.resolved_provider == "gemini":
         from .llm.gemini import GeminiGenerator
         return GeminiGenerator(settings.gemini_api_key, settings.gemini_model, settings.llm_timeout_sec,
@@ -84,22 +117,38 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
                            daily_mate=state.daily_mate,  # type: ignore[arg-type]
                            active_character=state.active_character,  # type: ignore[arg-type]
                            return_stack=list(state.return_stack), checklist=state.checklist,
-                           chemi=state.chemi, quota_left=quota_left(state, settings))
+                           completed_checklist=list(state.completed_checklist),
+                           journeys=serialize_journeys(state.journeys, state.prefill_drafts),
+                           memory_notes=list(state.memory_notes),
+                           memory_limit=effective_memory_limit(settings.memory_max_notes, state.chemi),
+                           chemi=state.chemi,
+                           quota_left=quota_left(state, settings),
+                           quota_limit=quota_limit(state, settings))
 
     def to_response(state: SessionState, r: TurnResult) -> ChatResponse:
+        _, _, stage_label = chemi_stage_for(state.chemi.get(r.active, 0))
         return ChatResponse(
             session_id=state.id, mode=r.mode,  # type: ignore[arg-type]
             active_character=r.active,  # type: ignore[arg-type]
             daily_mate=state.daily_mate,  # type: ignore[arg-type]
             handoff=r.handoff, turn=r.turn, offer=r.offer,
             return_to=r.return_to,  # type: ignore[arg-type]
-            route=r.route, guardrail_notes=r.notes, quota_left=quota_left(state, settings), engine=r.engine,
+            route=r.route, guardrail_notes=r.notes,
+            quota_left=quota_left(state, settings),
+            quota_limit=quota_limit(state, settings),
+            token_cost=r.token_cost,
+            token_label=r.token_label,
+            task_grace=r.task_grace,
+            engine=r.engine,
             notification=r.notification,
+            memory_saved=r.memory_saved, knowledge_refs=r.knowledge_refs,
+            chemi_stage=stage_label,
+            newly_unlocked=r.newly_unlocked,
         )
 
     def open_session(req: ChatRequest) -> SessionState:
         state = store.get_or_create(req.session_id, req.daily_mate)
-        if not can_chat(state, settings):
+        if not can_chat(state, settings, req):
             raise HTTPException(status_code=429, detail=QUOTA_MESSAGE)
         return state
 
@@ -179,13 +228,344 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
 
     @app.post("/api/sessions/{session_id}/reset-context", response_model=SessionView)
     async def reset_context(session_id: str, clear: bool = False) -> SessionView:
-        """'새 대화': AI 맥락을 끊는다. clear=true 면 이전 대화 기록도 지운다 (메이트·과업 보드·케미 유지)."""
+        """'새 대화': AI 맥락을 끊는다. clear=true 면 이전 대화 기록도 지운다 (메이트·과업 보드·기억 노트·케미 유지)."""
         state = store.get(session_id)
         if not state:
             raise HTTPException(status_code=404, detail="세션 없음")
         state.reset_context(clear=clear)
         store.save(state)
         return view(state)
+
+    # ---------- L5 보이는 기억 노트 (상한 저장 · 개별 삭제 · 물리적 단절) ----------
+
+    @app.post("/api/sessions/{session_id}/checklist/toggle")
+    async def toggle_checklist_item(session_id: str, body: dict[str, Any] = Body(default_factory=dict)) -> dict:
+        """진행 중 과업 보드 항목 완료/미완료 토글 (n/N 진행률 추적)."""
+        state = must_get(session_id)
+        item = str(body.get("item", "")).strip()
+        if not item or item not in state.checklist:
+            raise HTTPException(status_code=404, detail="과업 항목을 찾을 수 없음")
+        if item in state.completed_checklist:
+            state.completed_checklist.remove(item)
+        else:
+            state.completed_checklist.append(item)
+        store.save(state)
+        return {
+            "checklist": list(state.checklist),
+            "completed_checklist": list(state.completed_checklist),
+        }
+
+    @app.post("/api/sessions/{session_id}/journeys/{journey_id}/advance")
+    async def advance_journey(session_id: str, journey_id: str) -> dict:
+        """시연용: 은행 공식 심사·실행 단계가 다음 단계로 넘어간 상태를 반영한다."""
+        state = must_get(session_id)
+        j = JOURNEYS_BY_ID.get(journey_id)
+        if not j:
+            raise HTTPException(status_code=404, detail="없는 금융 과업")
+        cur = state.journeys.get(journey_id, 0)
+        state.journeys[journey_id] = min(len(j.steps), cur + 1)
+        store.save(state)
+        return {"journeys": serialize_journeys(state.journeys, state.prefill_drafts)}
+
+    @app.get("/api/sessions/{session_id}/memory", response_model=list[MemoryNote])
+    async def list_memory(session_id: str) -> list[MemoryNote]:
+        return must_get(session_id).memory_notes
+
+    @app.post("/api/sessions/{session_id}/memory", response_model=MemoryNote)
+    async def add_memory(session_id: str, draft: MemoryNoteDraft) -> MemoryNote:
+        state = must_get(session_id)
+        saved = upsert_memory_note(
+            state.memory_notes,
+            draft,
+            source_character=state.active_character,  # type: ignore[arg-type]
+            turn=state.turns_used,
+            max_notes=effective_memory_limit(settings.memory_max_notes, state.chemi),
+        )
+        if saved is None:
+            raise HTTPException(status_code=422, detail="민감한 개인정보가 포함되어 기억 노트에 저장할 수 없어요.")
+        store.save(state)
+        return saved
+
+    @app.delete("/api/sessions/{session_id}/memory/{note_id}")
+    async def delete_memory_one(session_id: str, note_id: str) -> dict:
+        state = must_get(session_id)
+        removed = remove_memory_note(state.memory_notes, note_id)
+        store.save(state)
+        return {"removed": removed}
+
+    @app.delete("/api/sessions/{session_id}/memory")
+    async def clear_memory(session_id: str) -> dict:
+        state = must_get(session_id)
+        removed = remove_memory_note(state.memory_notes, None)
+        store.save(state)
+        return {"removed": removed}
+
+    # ---------- L6 목 데이터 + 기억 노트 기반 Pre-fill 조회 ----------
+
+    @app.get("/api/prefill/preview/{tool_name}", response_model=PrefillPayload)
+    async def preview_prefill(tool_name: ToolName) -> PrefillPayload:
+        """세션 생성 전에도 사전 입력(Pre-fill) 시트 UI를 바로 체험할 수 있는 목업 미리보기."""
+        payload = build_prefill(tool_name, memory_notes=())
+        if payload is None:
+            raise HTTPException(status_code=404, detail="지원하지 않는 사전 입력 도구")
+        return payload
+
+    @app.get("/api/sessions/{session_id}/prefill/{tool_name}", response_model=PrefillPayload)
+    async def get_prefill(session_id: str, tool_name: ToolName) -> PrefillPayload:
+        state = must_get(session_id)
+        payload = build_prefill(tool_name, memory_notes=state.memory_notes)
+        if payload is None:
+            raise HTTPException(status_code=404, detail="지원하지 않는 사전 입력 도구")
+        saved_draft = state.prefill_drafts.get(tool_name)
+        if saved_draft and isinstance(saved_draft.get("values"), dict):
+            vals = saved_draft["values"]
+            for f in payload.fields:
+                v = str(vals.get(f.label, "")).strip()
+                if v and v != f.value:
+                    f.value = v
+                    f.source = "memory_note"
+                    f.source_label = "중간 저장 복원"
+        return payload
+
+    @app.post("/api/sessions/{session_id}/prefill/draft")
+    async def save_prefill_draft(session_id: str, body: dict[str, Any] = Body(default_factory=dict)) -> dict:
+        """사전 입력 시트를 닫을 때 현재까지 입력한 항목과 과업 단계를 중간 저장한다."""
+        state = must_get(session_id)
+        tool_name = str(body.get("tool", "")).strip()
+        if not tool_name:
+            raise HTTPException(status_code=400, detail="tool 이름이 필요해요")
+        raw_vals = body.get("values") or {}
+        values = {str(k): str(v).strip() for k, v in raw_vals.items() if str(v).strip()}
+        total = int(body.get("total", len(raw_vals) or 0))
+        filled = int(body.get("filled", len(values)))
+        draft = {
+            "tool": tool_name,
+            "title": str(body.get("title", "")).strip() or tool_name,
+            "values": values,
+            "filled": filled,
+            "total": total,
+            "updated_at": str(body.get("updated_at", "")).strip(),
+        }
+        state.prefill_drafts[tool_name] = draft
+        journey_id = track_journey_from_prefill_draft(state.journeys, tool_name)
+        store.save(state)
+        return {
+            "saved": True,
+            "journey_id": journey_id,
+            "draft": draft,
+            "journeys": serialize_journeys(state.journeys, state.prefill_drafts),
+        }
+
+    @app.post("/api/sessions/{session_id}/prefill/confirm")
+    async def confirm_prefill(session_id: str, body: dict[str, Any] = Body(default_factory=dict)) -> dict:
+        """사전 입력 확인 시트 실행(목업) 시 소량 에너지(+10) 점진 차감 및 금융 과업 단계 전진.
+
+        금소법 부당권유·다크패턴 방지를 위해 실제 금융거래(이체·한도조회·저축) 확인에는 상점 리워드를 적립하지 않는다.
+        """
+        state = must_get(session_id)
+        today = today_kst()
+        before_left = quota_left(state, settings, today=today)
+        state.sync_quota_day(today)
+        state.daily_tokens_used += PREFILL_CONFIRM_TOKENS
+        tool_name = str(body.get("tool", "")).strip()
+        if tool_name:
+            state.prefill_drafts.pop(tool_name, None)
+            track_journey_from_prefill_confirm(state.journeys, tool_name)
+        store.save(state)
+        after_left = quota_left(state, settings, today=today)
+        return {
+            "quota_left": after_left,
+            "quota_limit": quota_limit(state, settings, today=today),
+            "token_cost": PREFILL_CONFIRM_TOKENS,
+            "token_label": PREFILL_CONFIRM_LABEL,
+            "task_grace": bool(after_left == 0 and (before_left == 0 or state.mode == "specialist")),
+            "journeys": serialize_journeys(state.journeys, state.prefill_drafts),
+        }
+
+    # ---------- 메이트 꾸미기 상점 & iM뱅크 일상 거래 우대 (비금전 목업) ----------
+
+    def shop_view(state: SessionState) -> dict:
+        leaves = total_leaves(state.chemi, state.shares, state.shop_bonus_points, state.shop_spent_points)
+        items = []
+        for it in SHOP_ITEMS:
+            owned = it.id in state.owned_items
+            free_unlocked = is_free_unlocked(it, state.chemi, state.shares)
+            unlocked = owned or free_unlocked
+            if it.kind == "theme":
+                equipped = state.equipped_theme == it.id
+            elif it.kind == "costume":
+                equipped = (
+                    (it.character and state.equipped_costumes.get(it.character) == it.id)
+                    or state.equipped_costume == it.id
+                )
+            else:
+                equipped = False
+            chemi_cur = state.chemi.get(it.character, 0) if it.character else 0
+            items.append({
+                "id": it.id, "kind": it.kind, "name": it.name, "desc": it.desc,
+                "price": it.price, "badge": it.badge, "theme_class": it.theme_class,
+                "character": it.character, "asset_key": it.asset_key,
+                "chemi_required": it.chemi_required, "chemi_current": chemi_cur,
+                "chemi_unlocked": bool(it.chemi_required > 0 and chemi_cur >= it.chemi_required),
+                "invite_required": it.invite_required, "energy_restore": it.energy_restore,
+                "owned": unlocked, "equipped": bool(equipped),
+            })
+        expr_unlocks = {}
+        for c in registry.all():
+            sc = state.chemi.get(c.id, 0)
+            lv, _, stage_lbl = chemi_stage_for(sc)
+            un = c.unlocked_stickers(sc)
+            lk = c.locked_stickers(sc)
+            expr_unlocks[c.id] = {
+                "level": lv,
+                "stage": stage_lbl,
+                "score": sc,
+                "unlocked_count": len(un),
+                "total_count": len(c.stickers),
+                "locked": [{"id": sid, "required_level": req_lv} for sid, req_lv in lk],
+            }
+        return {
+            "leaves": leaves,
+            "shares": state.shares,
+            "im_perk_active": state.im_perk_active,
+            "mascot_mode": state.mascot_mode,
+            "equipped_theme": state.equipped_theme,
+            "equipped_costume": state.equipped_costume,
+            "equipped_costumes": dict(state.equipped_costumes),
+            "chemi": dict(state.chemi),
+            "expression_unlocks": expr_unlocks,
+            "quota_left": quota_left(state, settings),
+            "quota_limit": quota_limit(state, settings),
+            "items": items,
+        }
+
+    @app.get("/api/sessions/{session_id}/shop")
+    async def get_shop(session_id: str) -> dict:
+        return shop_view(must_get(session_id))
+
+    @app.post("/api/sessions/{session_id}/mascot/toggle")
+    async def toggle_mascot_mode(session_id: str) -> dict:
+        """원래 마스코트화 16종 ↔ 인간화 캐릭터 전환 (Lv.1~ 무료 토글)."""
+        state = must_get(session_id)
+        state.mascot_mode = not state.mascot_mode
+        store.save(state)
+        return {
+            **shop_view(state),
+            "message": ("🐾 원래 마스코트 모드가 켜졌어요! (단디새·똑디새·꿈나무 우디·SD 꺽정)"
+                        if state.mascot_mode else "🧑 인간화 메이트 모드로 돌아왔어요."),
+        }
+
+    @app.post("/api/sessions/{session_id}/demo/chemi")
+    async def demo_boost_chemi(session_id: str, body: dict[str, Any] = Body(default_factory=dict)) -> dict:
+        """발표·시연 전용: 호감도(케미)를 빠르게 올려 표정·코스튬·기억노트 해금을 즉시 시연한다."""
+        state = must_get(session_id)
+        target = str(body.get("character", "all"))
+        targets = list(state.chemi.keys()) if target == "all" else [target]
+        if any(cid not in state.chemi for cid in targets):
+            raise HTTPException(status_code=400, detail="알 수 없는 캐릭터")
+
+        has_score = "score" in body and body["score"] is not None
+        delta = int(body.get("delta", 20))
+        newly_unlocked: list[str] = []
+        for cid in targets:
+            before = state.chemi.get(cid, 0)
+            before_lv, _, _ = chemi_stage_for(before)
+            after = max(0, min(100, int(body["score"]))) if has_score else max(0, min(100, before + max(0, delta)))
+            state.chemi[cid] = after
+            after_lv, _, _ = chemi_stage_for(after)
+            c = registry[cid]
+            if after_lv > before_lv:
+                if before_lv < 2 <= after_lv:
+                    newly_unlocked.append(f"{c.name} 😴졸림 표정")
+                if before_lv < 3 <= after_lv:
+                    newly_unlocked.append(f"{c.name} 🫠녹초 표정")
+                for it in SHOP_ITEMS:
+                    if it.kind == "costume" and it.character == cid and it.chemi_required > 0:
+                        if before < it.chemi_required <= after:
+                            newly_unlocked.append(f"'{it.name}' 무료 해금")
+        store.save(state)
+        if has_score and int(body["score"]) == 0:
+            msg = "🧪 시연용: 호감도를 Lv.1(0점)으로 초기화했어요."
+        elif newly_unlocked:
+            msg = f"🎉 해금 완료: {' · '.join(newly_unlocked[:4])}"
+        else:
+            label = "전체 메이트" if target == "all" else registry[target].name
+            msg = f"🧪 {label} 호감도를 올렸어요! (기억 노트 {effective_memory_limit(settings.memory_max_notes, state.chemi)}칸)"
+        return {
+            **shop_view(state),
+            "memory_limit": effective_memory_limit(settings.memory_max_notes, state.chemi),
+            "newly_unlocked": newly_unlocked,
+            "message": msg,
+        }
+
+    @app.post("/api/sessions/{session_id}/shop/{item_id}")
+    async def use_shop_item(session_id: str, item_id: str) -> dict:
+        """아이템 확정 교환·착용 또는 에너지 회복(커피) 사용."""
+        state = must_get(session_id)
+        it = ITEMS_BY_ID.get(item_id)
+        if not it:
+            raise HTTPException(status_code=404, detail="없는 상점 아이템")
+
+        leaves = total_leaves(state.chemi, state.shares, state.shop_bonus_points, state.shop_spent_points)
+
+        if it.kind == "energy":
+            if leaves < it.price:
+                raise HTTPException(status_code=400, detail=f"민트 잎이 부족해요 ({leaves}잎 / 필요 {it.price}잎)")
+            state.shop_spent_points += it.price
+            state.sync_quota_day(today_kst())
+            state.daily_tokens_used = max(0, state.daily_tokens_used - it.energy_restore)
+            store.save(state)
+            return {**shop_view(state), "message": f"☕ {it.name} 선물 완료! 메이트 에너지가 회복됐어요."}
+
+        already = it.id in state.owned_items or is_free_unlocked(it, state.chemi, state.shares)
+        if not already:
+            if it.price == 0:
+                conds = []
+                if it.chemi_required > 0:
+                    conds.append(f"케미 {it.chemi_required}점")
+                if it.invite_required > 0:
+                    conds.append(f"친구 {it.invite_required}명 초대")
+                raise HTTPException(status_code=400, detail=f"{' 또는 '.join(conds)} 달성 시 무료 해금되는 아이템이에요.")
+            if leaves < it.price:
+                raise HTTPException(status_code=400, detail=f"민트 잎이 부족해요 ({leaves}잎 / 필요 {it.price}잎)")
+            state.shop_spent_points += it.price
+            state.owned_items.append(it.id)
+        elif it.id not in state.owned_items:
+            state.owned_items.append(it.id)
+
+        # 보유 아이템 클릭 시 착용/해제 토글 (코스튬은 캐릭터별 독립 착용)
+        if it.kind == "theme":
+            state.equipped_theme = "" if state.equipped_theme == it.id else it.id
+            msg = f"🎨 '{it.name}' 적용했어요!" if state.equipped_theme else "기본 채팅방 테마로 돌아왔어요."
+        else:
+            if it.character:
+                cur = state.equipped_costumes.get(it.character, "")
+                if cur == it.id:
+                    state.equipped_costumes.pop(it.character, None)
+                    state.equipped_costume = next(iter(state.equipped_costumes.values()), "")
+                    msg = f"'{it.name}' 착용을 해제했어요."
+                else:
+                    state.equipped_costumes[it.character] = it.id
+                    state.equipped_costume = it.id
+                    state.mascot_mode = False  # 코스튬 입히면 인간화 코스튬이 바로 보이도록 전환
+                    msg = f"✨ '{it.name}' 입혀줬어요! 채팅창에서 바로 확인할 수 있어요."
+            else:
+                state.equipped_costume = "" if state.equipped_costume == it.id else it.id
+                msg = f"✨ '{it.name}' 착용했어요!" if state.equipped_costume else "기본 복장으로 돌아왔어요."
+        store.save(state)
+        return {**shop_view(state), "message": msg}
+
+    @app.post("/api/sessions/{session_id}/perk/toggle")
+    async def toggle_im_perk(session_id: str) -> dict:
+        """시연용: iM뱅크 일상 거래 우대(예금·모임통장·보안설정 등, 대출 제외) ON/OFF."""
+        state = must_get(session_id)
+        state.im_perk_active = not state.im_perk_active
+        store.save(state)
+        return {
+            **shop_view(state),
+            "message": ("🌟 iM 주거래 우대가 켜졌어요! 일일 메이트 에너지가 2배로 늘어나요."
+                        if state.im_perk_active else "iM 주거래 우대를 기본 상태로 돌렸어요."),
+        }
 
     # ---------- 트리거 레이어 ----------
     triggers = orchestrator.triggers
@@ -208,6 +588,7 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
             sub, reply = triggers.accept(state)
         except LookupError as e:
             raise HTTPException(status_code=409, detail=str(e)) from e
+        track_journey_from_subscription(state.journeys, sub.kind)
         store.save(state)
         return {"subscription": sub.model_dump(), "reply": reply, "owner": sub.owner}
 
@@ -274,7 +655,7 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
         state = store.get(session_id)
         if not state:
             raise HTTPException(status_code=404, detail="세션 없음")
-        state.shares += 1
+        state.record_share(today_kst())
         store.save(state)
         return view(state)
 

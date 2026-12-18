@@ -1,4 +1,4 @@
-"""Gemini 연결 점검. backend 폴더에서: python -m app.check_llm
+"""LLM 연결 점검 (BAZE Gateway / Upstage Solar / Gemini). backend 폴더에서: python -m app.check_llm
 
 키 값은 출력하지 않는다. 서버가 실제로 하는 호출을 그대로 해보고, 결과·오류·걸린 시간을 보여준다.
 """
@@ -26,12 +26,22 @@ async def timed(label: str, coro) -> None:
 
 async def main() -> None:
     s = Settings.from_env()
-    key = s.gemini_api_key
+    provider = s.resolved_provider
+    if provider == "baze":
+        key = s.baze_api_key
+        model = f"Tier1({' → '.join(s.baze_light_models)}) / Tier2({' → '.join(s.baze_models)})"
+        cls_model = " → ".join(s.baze_classify_models)
+    elif provider == "solar":
+        key, model, cls_model = s.upstage_api_key, s.solar_model, s.solar_classify_model
+    else:
+        key, model, cls_model = s.gemini_api_key, s.gemini_model, s.classify_model
     print(f"키: {'설정됨 (' + str(len(key)) + '자)' if key else '비어 있음 → 목업 모드'}")
-    print(f"엔진: {s.resolved_provider} / 답변: {s.gemini_model} / 분류: {s.classify_model} / 시간 한도: {s.llm_timeout_sec}초")
-    if s.resolved_provider != "gemini":
+    print(f"엔진: {provider} / 답변: {model} / 분류: {cls_model} / 시간 한도: {s.llm_timeout_sec}초")
+    if provider == "demo":
         return
     gen = build_generator(s)
+    if provider == "baze":
+        await timed("0) BAZE 허용 모델 목록", gen.list_available_models())  # type: ignore[attr-defined]
     reg = load_registry()
     names = {c.id: c.name for c in reg.all()}
     smalltalk = RouteDecision(domain=Domain.SMALLTALK, confidence=1.0)

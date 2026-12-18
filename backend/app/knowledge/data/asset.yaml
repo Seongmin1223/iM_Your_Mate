@@ -1,0 +1,60 @@
+# C. 자산·저축·보험 (우디) 검증 금융 지식 팩
+cards:
+  - id: asset_cancel_vs_deposit_loan
+    domain: asset
+    default: false
+    title: 적금 중도해지 방어 & iM뱅크 예금담보대출 비교
+    as_of: "2026 기준"
+    keywords: [중도해지, 해지, 깨, 깰, 급전, 급한, 급해, 예담대, 예금담보대출, 담보대출]
+    memory_keys: [goal.saving_target]
+    related_cards: [asset_im_parking_short_saving, daily_im_tools_etiquette]
+    handoff_note: "적금 중도해지 손실과 예금담보대출 비교는 C 영역(우디)에서 차분히 따져볼 수 있다."
+    facts:
+      - "만기가 얼마 남지 않은 예·적금을 중도해지하면 약정 금리와 우대금리가 대부분 사라지고 낮은 중도해지이율이 적용돼 이자 손실이 크다."
+      - "단기 급전이 필요할 때는 iM뱅크 '예금담보대출'처럼 본인 보유 예·적금을 담보로 비대면 대출을 받아 만기까지 유지하는 방식과 중도해지 손실을 비교해 보는 것이 핵심이다."
+      - "비교 기준: (만기 수령 예상 이자 - 중도해지 이자) vs (예담대 대출기간 동안 발생할 이자). 만기가 가까울수록 예담대가 유리한 경우가 많다."
+    caution: "예담대 가능 비율과 적용 금리는 보유 상품 약관·앱 조회 화면에서 직접 확인하도록 안내한다."
+
+  - id: asset_isa_irp_tax
+    domain: asset
+    default: false
+    title: ISA·IRP 절세 계좌 핵심 & iM증권 연계
+    as_of: "2026 기준"
+    keywords: [isa, irp, 투자, 주식, etf, 펀드, 절세, 비과세, 연금, iM증권]
+    memory_keys: [goal.saving_target, profile.income_band]
+    related_cards: [asset_im_parking_short_saving]
+    handoff_note: "만기 자금 굴리기와 ISA·IRP 절세 구조는 C 영역(우디)에서 정리할 수 있다."
+    facts:
+      - "ISA(개인종합자산관리계좌)는 예금·펀드·ETF·국내주식 등을 한 계좌에서 굴리며 절세하는 통장으로, 의무가입기간은 3년이고 납입 한도는 연 2,000만 원(총 1억 원, 미사용분 이월 가능)이다."
+      - "현행 기본 비과세 한도는 일반형 200만 원, 서민형·농어민형 400만 원이며 비과세 초과 순이익은 9.9% 분리과세가 적용된다(최신 세법 개정 확정 내용은 가입 시 확인)."
+      - "1년 이내 쓸 자금은 파킹·단기예금, 3년 이상 묶을 여윳돈은 ISA·IRP로 구분하는 것이 기본이며, 실제 투자 계좌 개설은 iM증권 공식 화면으로 연계한다."
+    caution: "특정 종목·ETF 매수를 추천하거나 수익률을 보장하지 않는다."
+
+  - id: asset_im_parking_short_saving
+    domain: asset
+    default: true
+    title: iM뱅크 단기 저축·파킹 수단 (비상금박스 · 세븐적금)
+    as_of: "2026 기준"
+    keywords: [적금, 예금, 만기, 재예치, 파킹, 비상금박스, 세븐적금, 저축, 목표, 목돈]
+    memory_keys: [goal.saving_target, schedule.payday]
+    related_cards: [asset_isa_irp_tax, daily_im_tools_etiquette]
+    handoff_note: "목표 적금·비상금박스·세븐적금 같은 저축 설계는 C 영역(우디)으로 연결할 수 있다."
+    facts:
+      - "만기 자금이나 여윳돈은 '언제 쓸 돈인지(자금 기한)'를 먼저 나눈다: ① 1년 이내 사용 예정이면 파킹통장·단기 재예치 ② 3년 이상 여유자금이면 ISA 등 절세 계좌 검토."
+      - "iM뱅크 '비상금박스'는 입출금이 자유로운 파킹통장 형태(계좌당 예치한도 최대 5천만 원)로 비상금이나 '참았음 저축'을 분리 보관하기 좋다."
+      - "iM뱅크 '세븐적금'은 7개월 만기의 단기 자유적금(월 최대 30만 원)으로, 목표 설정·자동이체 등 우대 조건을 활용해 사회초년생이 짧게 성취감을 쌓기 좋은 구조다."
+    caution: "실제 적용 금리와 시즌 이벤트 조건은 수시 변동되므로 iM뱅크 앱 상품공시 화면을 확인하도록 안내한다."
+
+  - id: asset_insurance_audit
+    domain: asset
+    default: false
+    title: 2030 보유 보험 점검 기준 (실손 중복·보장 공백)
+    as_of: "2026 기준"
+    keywords: [보험, 실손, 실비, 보장, 중복, iM라이프, 암보험, 증권]
+    memory_keys: [profile.income_band]
+    related_cards: [asset_im_parking_short_saving]
+    handoff_note: "보유 보험 실손 중복·공백 점검은 C 영역(우디)에서 정리할 수 있다."
+    facts:
+      - "실손의료보험은 여러 개를 들어도 실제 병원비 한도 내에서 비례보상만 되므로 중복 가입 여부를 가장 먼저 점검해야 한다."
+      - "마이데이터 조회에 동의하면 보유 중인 보험 목록을 모아 중복 보장과 주요 공백(실손·상해·질병)을 쉬운 말로 정리할 수 있다."
+    caution: "특정 보험 상품 가입이나 기존 계약 해지를 강요하지 말고, 해지 전 면책기간·병력 고지 의무를 유의하도록 안내한다."
