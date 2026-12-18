@@ -118,7 +118,7 @@ _CONTRACT_TOPIC_RE = re.compile(r"(계약서|임대차|전세계약|월세계약
 _URGENT_STICKER: dict[str, str] = {
     "kkeokjeong": "kkeokjeong_shock",
     "dandi": "dandi_panic",
-    "ttokdi": "ttokdi_sweat",
+    "ttokdi": "ttokdi_strict",
     "woody": "woody_awake",
 }
 _UPBEAT_SUFFIXES = ("_happy", "_laugh", "_proud", "_cheer", "_wizard")

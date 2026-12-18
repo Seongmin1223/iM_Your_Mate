@@ -3,7 +3,7 @@
 // 대화는 /api/chat/stream (SSE) 으로 받아 typing → bridge → typing → turn 순서로 그린다.
 
 const $ = (sel) => document.querySelector(sel);
-const ASSET_VER = "v=4";
+const ASSET_VER = "v=5";
 const COSTUME_MAP = {
   costume_dandi_santa:     { char: "dandi",      kit: "dandi_santa",     moods: ["happy", "comfort", "alert", "panic", "proud"] },
   costume_ttokdi_hanbok:   { char: "ttokdi",     kit: "ttokdi_hanbok",   moods: ["happy", "think", "strict", "cheer", "comfort"] },
@@ -85,9 +85,9 @@ const MEMORY_CAT = {
 const PIC = {
   rep:    { dandi: "dandi_proud", ttokdi: "ttokdi_happy", woody: "woody_wizard", kkeokjeong: "kkeokjeong_laugh" },  // 대표 이미지
   enter:  { dandi: "dandi_happy", ttokdi: "ttokdi_happy", woody: "woody_comfort", kkeokjeong: "kkeokjeong_shield" }, // 대화에 들어올 때
-  good:   { dandi: "dandi_alert", ttokdi: "ttokdi_cheer", woody: "woody_bell", kkeokjeong: "kkeokjeong_laugh" },    // 좋은 소식 알림
-  risk:   { dandi: "dandi_panic", ttokdi: "ttokdi_sweat", woody: "woody_awake", kkeokjeong: "kkeokjeong_shock" },  // 위험 알림
-  done:   { dandi: "dandi_proud", ttokdi: "ttokdi_cheer", woody: "woody_cheer", kkeokjeong: "kkeokjeong_shield" }, // 1탭 실행 완료
+  good:   { dandi: "dandi_alert", ttokdi: "ttokdi_happy", woody: "woody_bell", kkeokjeong: "kkeokjeong_laugh" },    // 좋은 소식 알림
+  risk:   { dandi: "dandi_panic", ttokdi: "ttokdi_strict", woody: "woody_awake", kkeokjeong: "kkeokjeong_shock" },  // 위험 알림
+  done:   { dandi: "dandi_proud", ttokdi: "ttokdi_happy", woody: "woody_cheer", kkeokjeong: "kkeokjeong_shield" }, // 1탭 실행 완료
   offer:  { dandi: "dandi_alert", ttokdi: "ttokdi_think", woody: "woody_bell", kkeokjeong: "kkeokjeong_check" },   // 알림 부탁 제안
 };
 const pic = (kind, id) => STICKER(PIC[kind][id]);

@@ -41,7 +41,7 @@ SPECIALIST: dict[str, list[Canned]] = {
             ["마통 정리는 어떻게 해?", "할부도 DSR에 들어가?", "원샷한도조회 해볼래"],
             checklist_add="안 쓰는 마이너스통장 한도 정리", handoff_cta="oneshot", chemi_delta=1)),
         Canned(("신용점수", "신용"), _t(
-            "태블릿에 그래프를 띄우며", "ttokdi_scan",
+            "태블릿에 그래프를 띄우며", "ttokdi_think",
             "신용점수는 ① 카드값·통신비 연체 0 ② 체크카드 꾸준히 쓰기 ③ 통신비·건보료 납부내역 제출로 올릴 수 있어. "
             "점수가 오르면 지금 대출 금리인하요구권도 써볼 수 있어!",
             ["납부내역 제출은 어디서 해?", "금리인하요구권이 뭐야?", "대환하면 이득이야?"],
@@ -123,7 +123,7 @@ SPECIALIST: dict[str, list[Canned]] = {
 }
 
 SPECIALIST_DEFAULT: dict[str, MateTurn] = {
-    "ttokdi": _t("체크리스트 태블릿을 펼쳐 보이며", "ttokdi_scan",
+    "ttokdi": _t("체크리스트 태블릿을 펼쳐 보이며", "ttokdi_think",
                  "전세자금은 ① 소득·보증금으로 상담 ② 월세 vs 전세 주거비 비교 ③ 계약서 검사는 iM꺽정 ④ 원샷한도조회 순서로 가자. "
                  "진짜 한도와 금리는 내 감이 아니라 공식 원샷한도조회에서 확인해야 해.",
                  ["연봉 3,500에 보증금 1억이야", "월세랑 전세 뭐가 나아?", "원샷한도조회 해볼래"],
@@ -232,7 +232,7 @@ OFFER_EMPATHY: dict[Domain, str] = {
     Domain.ASSET: "급할 때 적금부터 생각나는 거 완전 당연해.",
     Domain.SECURITY: "어, 그건 그냥 넘기면 안 될 수도 있어.",
 }
-URGENT_STICKER = {"dandi": "dandi_panic", "ttokdi": "ttokdi_sweat", "woody": "woody_awake",
+URGENT_STICKER = {"dandi": "dandi_panic", "ttokdi": "ttokdi_strict", "woody": "woody_awake",
                   "kkeokjeong": "kkeokjeong_shock"}
 GREET_STICKER = {"dandi": "dandi_happy", "ttokdi": "ttokdi_happy", "woody": "woody_wizard",
                  "kkeokjeong": "kkeokjeong_laugh"}

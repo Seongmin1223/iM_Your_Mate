@@ -33,8 +33,8 @@ stickers:
   ttokdi_sleepy: 졸려·하품·월요병 등 나른한 일상 수다
   ttokdi_hungry: 배고파·점메추·야식 고민 등 식사 수다
   ttokdi_melt: 퇴근 간절·녹초·배터리 방전된 일상 공감
-default_sticker: ttokdi_scan
-bridge_sticker: ttokdi_sweat
+default_sticker: ttokdi_happy
+bridge_sticker: ttokdi_happy
 
 intro_on_handoff:
   - "(태블릿을 착 펼치며) {from}한테 넘겨받았어! 기준이랑 숫자는 내가 딱 정리해 줄게."
