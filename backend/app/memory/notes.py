@@ -21,7 +21,7 @@ _KEY_CLEAN_RE = re.compile(r"[^a-z0-9._-]+")
 
 _INCOME_RE = re.compile(
     r"(?:연봉|연\s*소득|소득)(?:이|은|는|도)?\s*(?:약\s*)?"
-    r"(\d+(?:\.\d+)?\s*억(?:\s*\d{1,4}\s*천(?:\s*만)?)?|\d{1,2}(?:,\d{3})?|\d{3,4}|\d\s*천(?:\s*\d\s*백)?)\s*(?:만\s*원?|만원|원)?"
+    r"(\d+(?:\.\d+)?\s*억(?:\s*\d{1,4}\s*천(?:\s*만)?)?|\d\s*천(?:\s*\d\s*백)?|\d{1,2},\d{3}|\d{3,4}|\d{1,2})\s*(?:만\s*원?|만원|원)?"
 )
 _REGION_RE = re.compile(
     r"(서울|대구|경북|부산|인천|경기|대전|광주|울산|세종|제주)(?:시|도|에|에서)?\s*(?:살|사|자취|거주|이사|출퇴근)"
@@ -115,9 +115,7 @@ def extract_memory_drafts(masked_text: str) -> list[MemoryNoteDraft]:
             ))
 
     if m := _DEPOSIT_RE.search(text):
-        val = " ".join(m.group(1).split())
-        if not val.endswith("원"):
-            val = f"{val} 원" if val.endswith("억") else f"{val}원"
+        val = _format_krw_man(m.group(1))
         drafts.append(MemoryNoteDraft(
             category="housing", key="housing.deposit",
             summary=f"검토 중인 보증금 약 {val}", value=val,
