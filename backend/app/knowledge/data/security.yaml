@@ -22,7 +22,7 @@ cards:
     title: 고용노동부 표준근로계약서 4대 필수 확인
     as_of: "2026 기준"
     keywords: [근로계약, 근로계약서, 연봉계약, 수습, 포괄임금, 첫 출근, 퇴직금, 연차]
-    memory_keys: [profile.income_band, schedule.payday]
+    memory_keys: [schedule.payday]
     related_cards: [asset_im_parking_short_saving, daily_im_tools_etiquette]
     handoff_note: "첫 출근 근로계약서 필수 기재 항목 대조는 D 영역(iM꺽정)에서 확인할 수 있다."
     facts:

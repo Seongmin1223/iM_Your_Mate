@@ -220,6 +220,23 @@ class HandoffEvent(BaseModel):
     bridge: BridgeLine | None = None   # 일상 대화창 복귀 등은 대사 없이 전환
 
 
+class ComparisonRow(BaseModel):
+    label: str
+    values: list[str]       # columns 순서와 같은 길이
+
+
+class Comparison(BaseModel):
+    """계산 엔진이 만든 비교표 (숫자는 모델이 아니라 상품 기준표·계산식에서 나온다)."""
+    kind: str               # savings_vs_loan
+    title: str
+    columns: list[str]      # 선택지 (추천 표시 없이 나란히 둔다. 고르는 건 사용자)
+    rows: list[ComparisonRow]
+    facts: list[str]        # 말풍선으로 옮길 계산 결과 문장
+    ask: str                # 선택을 사용자에게 돌려주는 한마디
+    notices: list[str] = Field(default_factory=list)   # 금소법 고지 (세전, 심사 확정 등)
+    basis: str = ""
+
+
 class ChatResponse(BaseModel):
     session_id: str
     mode: ChatMode
@@ -242,6 +259,7 @@ class ChatResponse(BaseModel):
     # 이번 턴에 기억 노트에 신규/갱신 저장된 추상화 항목 및 참조한 금융 지식 카드 id
     memory_saved: list[MemoryNote] = Field(default_factory=list)
     knowledge_refs: list[str] = Field(default_factory=list)
+    comparison: Comparison | None = None
     chemi_stage: str = ""
     newly_unlocked: list[str] = Field(default_factory=list)
 

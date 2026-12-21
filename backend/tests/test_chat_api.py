@@ -294,6 +294,20 @@ def test_change_daily_mate_in_daily_mode(client):
     assert chat("오늘 날씨 좋다")["active_character"] == "dandi"
 
 
+def test_change_daily_mate_without_any_talk_just_greets(client):
+    # 아무 말도 안 한 상태(첫 화면·새 대화 직후)에서 메이트를 바꾸면 인수인계 없이 새 메이트 인사만
+    chat = Chat(client, "woody")
+    body = chat(change_daily_mate="dandi")
+    assert body["handoff"]["bridge"] is None
+    assert body["daily_mate"] == "dandi" and "골라줘서" in body["turn"]["reply_bubbles"][0]
+    assert "우디" not in " ".join(body["turn"]["reply_bubbles"])
+
+    # 대화 후 '새 대화'(구분선)를 누른 뒤에도 마찬가지
+    chat("오늘 야근 힘들어")
+    client.post(f"/api/sessions/{chat.sid}/reset-context")
+    assert chat(change_daily_mate="kkeokjeong")["handoff"]["bridge"] is None
+
+
 def test_change_daily_mate_from_specialist_returns_to_daily(client):
     chat = Chat(client, "woody")
     chat(target_character="ttokdi")

@@ -27,7 +27,8 @@ def quota_limit(state: SessionState, settings: Settings, *, today: str | None = 
     if not settings.quota_enabled:
         return None
     state.sync_quota_day(today or today_kst())
-    base = settings.quota_daily_tokens * (2 if state.im_perk_active else 1)
+    perk = settings.im_perk_enabled and state.im_perk_active
+    base = settings.quota_daily_tokens * (2 if perk else 1)
     return base + state.daily_shares * settings.quota_share_tokens
 
 

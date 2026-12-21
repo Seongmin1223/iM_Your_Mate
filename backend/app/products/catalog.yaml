@@ -1,0 +1,27 @@
+# iM your mate 팀 공통 상품 기준표 (04-3 시나리오 ② 적금 해지 방어)
+# 비교표·대사의 숫자는 이 파일과 calc.py 에서만 나온다.
+# ※ 금리·한도는 공시 기준 예시치이며 실제와 다를 수 있다.
+basis_date: "2026.12.14"
+basis_note: "금리·한도는 공시 기준 예시치(2026.12.14)라 실제와 다를 수 있어요"
+
+savings:
+  seven:
+    name: 세븐적금
+    term_months: 7
+    rate: 4.50            # 최고 연 % (우대 포함, 가정)
+    cancel_rate: 0.40     # 중도해지 시 적용 이율 연 %
+    monthly_max: 300000
+
+deposit_loan:
+  name: iM 예적금담보대출
+  ltv: 0.95               # 예적금 잔액의 95% 한도
+  spread_app: 1.0         # 앱 신청 시 약정금리 + 1.0%p
+  spread_branch: 1.2      # 창구 신청 시 + 1.2%p
+  prepay_fee: 0
+
+tax_rate: 15.4            # 이자소득세 (세전 계산, 별도 고지)
+
+defaults:                 # 대화에 숫자가 없을 때 쓰는 기준표 실전 예시
+  balance: 1800000
+  need: 1000000
+  days: 14

@@ -31,6 +31,10 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
   font-size: 13px; font-weight: 700; background: var(--mint-soft); transition: background .2s;
 }
 .phone.white-top .statusbar { background: var(--paper); }
+.demo-ribbon {
+  flex-shrink: 0; padding: 3px 12px; text-align: center; font-size: 11px; font-weight: 600;
+  background: #191f28; color: #fff; letter-spacing: .2px;
+}
 .sb-right { font-weight: 600; font-size: 11px; letter-spacing: .5px; }
 .screen { flex: 1; overflow-y: auto; min-height: 0; }
 
@@ -43,6 +47,12 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .icon-btn { width: 32px; height: 32px; display: grid; place-items: center; color: var(--ink); }
 
 .promo { width: 100%; display: flex; align-items: center; gap: 14px; padding: 14px 8px 20px; text-align: left; }
+.promo.legacy .legacy-ico { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; font-size: 22px; background: #e8f3fb; }
+.acct-mate { width: 100%; display: flex; align-items: center; gap: 10px; margin: 2px 0 8px; padding: 10px 12px; border-radius: 14px; background: var(--mint-soft); text-align: left; }
+.acct-mate img { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
+.acct-mate-text { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.acct-mate-text b { font-size: 12px; color: var(--mint-deep); }
+.acct-mate-text span { font-size: 13.5px; color: var(--text, #191f28); }
 .promo-faces { display: flex; }
 .promo-faces img { width: 38px; height: 38px; border-radius: 50%; object-fit: cover; border: 2px solid var(--mint-soft); margin-left: -12px; }
 .promo-faces img:first-child { margin-left: 0; }
@@ -831,3 +841,15 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .pf-qchip:hover { border-color: var(--mint); color: var(--mint-deep); background: #f2fbf8; }
 .pf-qchip.on { background: var(--mint-soft); border-color: var(--mint); color: var(--mint-deep); }
 .prefill-actions .btn.primary:disabled { background: #cbd5e1; color: #475569; cursor: not-allowed; }
+
+/* ================= 비교표 카드 (계산 엔진 결과) ================= */
+.card.compare { gap: 10px; }
+.cmp-opts { display: flex; flex-direction: column; gap: 8px; }
+.cmp-opt { border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; background: #f8fafb; }
+.cmp-opt b { display: block; font-size: 14px; margin-bottom: 6px; }
+.cmp-opt dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: 0; font-size: 13px; line-height: 1.45; }
+.cmp-opt dt { color: var(--muted); white-space: nowrap; }
+.cmp-opt dd { margin: 0; color: var(--sub); }
+.cmp-ask { font-size: 13.5px; font-weight: 600; }
+.cmp-notes { margin: 0; padding-left: 16px; font-size: 12px; line-height: 1.55; color: var(--muted); }
+.cmp-basis { font-size: 11.5px; color: var(--muted); text-align: right; }

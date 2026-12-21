@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass
 from typing import Mapping, Sequence
 
+from ..memory.notes import extract_income
 from ..schemas import MemoryNote, PrefillField, PrefillPayload, PrefillSuggestion, ToolCall, ToolName
 
 _AMT_MAN_RE = re.compile(r"(\d{1,4})\s*만\s*원?")
@@ -445,19 +446,17 @@ def build_prefill(
         )
 
     if tool_name == "oneshot_limit_check":
-        inc = _find_note(memory_notes, "profile.income_band", ("income", "salary", "연봉", "소득"))
         dep = _find_note(memory_notes, "housing.deposit", ("deposit", "보증금", "전세금"))
         reg = _find_note(memory_notes, "profile.region", ("region", "거주", "지역"))
-        inc_val = _note_val(inc)
+        inc_val = extract_income(user_text)   # 소득은 기억 노트에 없다: 이번 대화에서 말한 값만
         dep_val = _note_val(dep) or _extract_eok_amount(user_text) or chat_amt or ""
         dep_src = "memory_note" if dep else ("chat_context" if dep_val else "mock_bank")
         dep_lbl = "기억 노트" if dep else ("대화 맥락" if dep_val else "직접 선택")
         fields = [
             _f("income", "연 소득 (참고)", inc_val,
-               "memory_note" if inc_val else "mock_bank", "기억 노트" if inc_val else "직접 선택",
+               "chat_context" if inc_val else "mock_bank", "이번 대화 (저장 안 함)" if inc_val else "직접 선택",
                placeholder="연 소득 구간을 입력하거나 고르세요",
                suggestions=[
-                   *([_s(inc_val, "기억 노트 저장값", "memory_note", "기억 노트")] if inc_val else []),
                    _s("3,500만 원", "사회초년생 평균 구간", "mock_bank", "추천 구간"),
                    _s("5,000만 원", "3년 차 직장인 구간", "mock_bank", "추천 구간"),
                ]),
@@ -489,9 +488,8 @@ def build_prefill(
         )
 
     if tool_name == "jeonse_loan_apply":
-        inc = _find_note(memory_notes, "profile.income_band", ("income", "salary", "연봉", "소득"))
         dep = _find_note(memory_notes, "housing.deposit", ("deposit", "보증금", "전세금"))
-        inc_val = _note_val(inc)
+        inc_val = extract_income(user_text)   # 소득은 기억 노트에 없다: 이번 대화에서 말한 값만
         dep_val = _note_val(dep) or _extract_eok_amount(user_text) or ""
         dep_src = "memory_note" if dep else ("chat_context" if dep_val else "mock_bank")
         dep_lbl = "기억 노트" if dep else ("대화 맥락" if dep_val else "직접 선택")
@@ -520,10 +518,9 @@ def build_prefill(
                        _s("1억 6,000만 원", "보증금 2억의 80% 이내", "mock_bank", "추천 예시"),
                    ]),
                 _f("income", "연 소득 (참고)", inc_val,
-                   "memory_note" if inc_val else "mock_bank", "기억 노트" if inc_val else "직접 선택",
+                   "chat_context" if inc_val else "mock_bank", "이번 대화 (저장 안 함)" if inc_val else "직접 선택",
                    placeholder="연 소득을 입력하거나 고르세요",
                    suggestions=[
-                       *([_s(inc_val, "기억 노트 저장값", "memory_note", "기억 노트")] if inc_val else []),
                        _s("3,500만 원", "청년 버팀목·일반 비교 구간", "mock_bank", "추천 구간"),
                        _s("5,000만 원", "일반 직장인 구간", "mock_bank", "추천 구간"),
                    ]),

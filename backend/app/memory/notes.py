@@ -5,6 +5,7 @@
 2. 최대 슬롯 상한(기본 12개)을 두고, 같은 key는 갱신(덮어쓰기), 초과 시 가장 오래된 항목을 교체한다.
 3. 주민번호·계좌번호·카드번호·전화번호·이메일·상세주소 등 정형 PII가 섞인 초안은 저장 단계에서 원천 차단한다.
 4. 사용자가 앱 화면에서 모든 기억을 열람하고 항목별 개별 삭제·전체 초기화를 수행할 수 있다.
+5. 소득·연봉 같은 민감 금융정보는 기억하지 않는다. 그 대화 안에서만 쓰고(Pre-fill '이번 대화'), 저장 단계에서 막는다.
 """
 from __future__ import annotations
 
@@ -18,6 +19,9 @@ DEFAULT_MAX_NOTES = 12
 
 _PII_TOKENS = ("[주민번호]", "[카드번호]", "[계좌번호]", "[전화번호]", "[이메일]", "[상세주소]")
 _KEY_CLEAN_RE = re.compile(r"[^a-z0-9._-]+")
+# 기억하지 않는 민감 금융정보: 모델이 다른 key로 내보내도 key·요약 어디서든 걸리면 저장하지 않는다
+_SENSITIVE_KEY_RE = re.compile(r"income|salary|wage|pay_?amount|net_?worth|debt")
+_SENSITIVE_TEXT_RE = re.compile(r"연봉|소득(?!공제)|월급\s*\d|급여\s*\d|실수령|순자산|부채")
 
 _INCOME_RE = re.compile(
     r"(?:연봉|연\s*소득|소득)(?:이|은|는|도)?\s*(?:약\s*)?"
@@ -48,6 +52,17 @@ def _contains_pii(text: str) -> bool:
     return bool(mask_pii(text).found)
 
 
+def is_sensitive_finance(key: str, summary: str = "", value: str = "") -> bool:
+    """소득·연봉·부채처럼 기억 노트에 남기지 않는 항목인지."""
+    return bool(_SENSITIVE_KEY_RE.search(key.lower()) or _SENSITIVE_TEXT_RE.search(f"{summary} {value}"))
+
+
+def extract_income(text: str) -> str:
+    """이번 대화 문장에서 연 소득을 읽는다. 저장하지 않고 그 턴의 Pre-fill에만 쓴다."""
+    m = _INCOME_RE.search(text or "")
+    return _format_krw_man(m.group(1)) if m else ""
+
+
 def sanitize_draft(draft: MemoryNoteDraft) -> MemoryNoteDraft | None:
     """저장 직전 PII 차단 및 추상화 길이/키 정규화. 위반 시 None 반환."""
     summary = " ".join(draft.summary.split()).strip()[:60]
@@ -56,6 +71,8 @@ def sanitize_draft(draft: MemoryNoteDraft) -> MemoryNoteDraft | None:
     if len(key) < 2 or len(summary) < 2:
         return None
     if _contains_pii(summary) or _contains_pii(value):
+        return None
+    if is_sensitive_finance(key, summary, value):
         return None
     return MemoryNoteDraft(category=draft.category, key=key, summary=summary, value=value)
 
@@ -84,13 +101,6 @@ def extract_memory_drafts(masked_text: str) -> list[MemoryNoteDraft]:
         return []
 
     drafts: list[MemoryNoteDraft] = []
-
-    if m := _INCOME_RE.search(text):
-        amt = _format_krw_man(m.group(1))
-        drafts.append(MemoryNoteDraft(
-            category="profile", key="profile.income_band",
-            summary=f"연 소득 약 {amt}대", value=amt,
-        ))
 
     if m := _REGION_RE.search(text):
         region = m.group(1)

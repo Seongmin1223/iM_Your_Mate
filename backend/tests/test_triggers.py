@@ -34,7 +34,7 @@ class Chat:
 
 def test_every_kind_has_a_one_tap_action():
     kinds, _ = load_catalog()
-    assert len(kinds) == 5
+    assert len(kinds) == 6
     assert all(k.action_tool and k.action_summary for k in kinds.values())   # No Action, No Push
 
 
@@ -143,4 +143,4 @@ def test_accept_without_offer_is_conflict(client):
 
 def test_events_listed(client):
     ids = [e["id"] for e in client.get("/api/triggers/events").json()]
-    assert ids == ["fx_drop", "rent_eve", "credit_up", "wedding_eve", "dues_day"]
+    assert ids == ["fx_drop", "rent_eve", "credit_up", "wedding_eve", "dues_day", "savings_d7"]

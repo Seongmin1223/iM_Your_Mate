@@ -166,7 +166,8 @@ async function init() {
 function bindAppShell() {
   document.querySelectorAll(".tb").forEach((b) => (b.onclick = () => switchScreen(b.dataset.screen)));
   $("#fab").onclick = () => openChat();
-  $("#promo").onclick = () => openChat();
+  $("#legacy-game").onclick = () => toast("기존 iM뱅크 게이미피케이션 영역이에요. 메이트는 이 자리를 대신하지 않아요");
+  $("#acct-mate").onclick = () => openChat(() => send({ message: ACCT_MATE_MSG }, ACCT_MATE_MSG));
   $("#quick-mate").onclick = () => openChat();
   $("#chat-back").onclick = closeChat;
   $("#nudge-go").onclick = () => { const n = latestUnread(); if (n) openNotification(n.id); };
@@ -181,7 +182,7 @@ function bindAppShell() {
   $("#prefill-confirm").onclick = confirmPrefill;
   $("#prefill-close").onclick = closePrefillWithDraftSave;
   $("#imb-back").onclick = closeImBankScreen;
-  $("#perk-toggle").onclick = toggleImPerk;
+  $("#perk-toggle")?.addEventListener("click", toggleImPerk);   // 우대 체험은 설정으로 켰을 때만 버튼이 있다
   $("#invite-btn").onclick = inviteFriend;
   $("#mascot-toggle").onclick = toggleMascotMode;
   $("#chat-invite-btn").onclick = inviteFriend;
@@ -222,11 +223,12 @@ function bindAppShell() {
   setInterval(tick, 30000);
 }
 
+const ACCT_MATE_MSG = "이번 달 월세 나가는데 통장 괜찮아?";
+
 function renderHome() {
   const face = S.daily || "dandi";
-  const faces = $("#promo-faces");
-  faces.innerHTML = "";
-  [face, ...S.order.filter((id) => id !== face)].forEach((id) => faces.appendChild(img(AVATAR(id))));
+  $("#acct-mate-img").src = AVATAR(face);
+  $("#acct-mate-name").textContent = S.daily ? `${S.chars[face]?.name || ""} · 메이트 한마디` : "AI 금융 메이트 · iM your mate";
   $("#fab-img").src = AVATAR(face);
   $("#quick-mate-img").src = AVATAR(face);
   renderNudge();
@@ -591,6 +593,7 @@ function renderTurn(r) {
     S.lastStickerByChar[id] = sticker;
   }
   const col = mateMessage(r.active_character, t.action_narration, t.reply_bubbles, sticker);
+  if (r.comparison) col.appendChild(comparisonCard(r.comparison, t.reply_bubbles));
   if (t.tool_call) col.appendChild(toolCard(t.tool_call));
   if (t.handoff_cta && t.handoff_cta !== "none") col.appendChild(ctaCard(t.handoff_cta));
   if (r.offer) col.appendChild(offerCard(r.offer));
@@ -684,6 +687,34 @@ function offerCard(o) {
   no.onclick = () => { disable(card); send({ decline_offer: true, message: "괜찮아, 다음에" }, "괜찮아, 다음에"); };
   btns.append(yes, no);
   card.appendChild(btns);
+  return card;
+}
+
+// 비교표: 숫자는 모델이 아니라 계산 엔진(팀 공통 상품 기준표)이 만든다. 추천 표시 없이 나란히 두고 고르는 건 사용자
+function comparisonCard(c, bubbles = []) {
+  const card = el("div", "card compare");
+  card.appendChild(el("div", "tag", `🧮 ${c.title}`));
+  const opts = el("div", "cmp-opts");
+  c.columns.forEach((name, i) => {
+    const box = el("div", "cmp-opt");
+    box.appendChild(el("b", "", name));
+    const dl = el("dl");
+    c.rows.forEach((row) => {
+      dl.appendChild(el("dt", "", row.label));
+      dl.appendChild(el("dd", "", row.values[i] ?? "-"));
+    });
+    box.appendChild(dl);
+    opts.appendChild(box);
+  });
+  card.appendChild(opts);
+  // 메이트가 이미 같은 질문을 말했으면 카드에서는 다시 묻지 않는다
+  if (c.ask && !bubbles.some((t) => t.includes(c.ask))) card.appendChild(el("div", "cmp-ask", c.ask));
+  if (c.notices?.length) {
+    const ul = el("ul", "cmp-notes");
+    c.notices.forEach((n) => ul.appendChild(el("li", "", n)));
+    card.appendChild(ul);
+  }
+  card.appendChild(el("div", "cmp-basis", `계산 엔진 결과 · ${c.basis}`));
   return card;
 }
 
@@ -1090,9 +1121,7 @@ function renderQuota() {
     : remainPct > 0 ? "거의 다 썼어요"
     : "잠시 쉬는 중";
   $("#tm-label").textContent = `오늘 메이트 에너지 · ${stateTxt} (${remainPct}%)`;
-  $("#tm-delta").textContent = S.shop?.im_perk_active
-    ? "🌟 iM 주거래 우대 2×"
-    : (S.lastTokenLabel || "혜택 탭에서 꾸미기·우대");
+  $("#tm-delta").textContent = S.lastTokenLabel || "혜택 탭에서 메이트 꾸미기";
   $("#tm-fill").style.width = `${remainPct}%`;
   bar.classList.toggle("warn", remainPct > 0 && remainPct < 30);
   bar.classList.toggle("full", remainPct === 0);
@@ -1141,10 +1170,11 @@ function applyShopData(data) {
   $("#shop-points").textContent = ptsTxt;
   const chatPts = $("#chat-shop-points");
   if (chatPts) chatPts.textContent = ptsTxt;
-  $("#perk-toggle").textContent = data.im_perk_active
-    ? "🌟 iM 주거래 우대 적용 중 (에너지 2배)"
-    : "🌟 iM 주거래 우대 체험 (에너지 2배)";
-  $("#perk-toggle").classList.toggle("perk-on", data.im_perk_active);
+  const perkBtn = $("#perk-toggle");
+  if (perkBtn) {
+    perkBtn.textContent = data.im_perk_active ? "🌟 iM 주거래 우대 적용 중 (에너지 2배)" : "🌟 iM 주거래 우대 체험 (에너지 2배)";
+    perkBtn.classList.toggle("perk-on", data.im_perk_active);
+  }
   const mascotTxt = S.mascotMode
     ? "🐾 원래 마스코트 모드 적용 중 (클릭해 인간화로)"
     : "🐾 원래 마스코트 모드 켜기 (Lv.1~ 무료)";

@@ -97,8 +97,12 @@ class Settings:
     quota_enabled: bool = True
     quota_daily_tokens: int = 800
     quota_share_tokens: int = 200
+    # iM 주거래 우대 시 에너지 2배. 은행 거래 실적과 AI 이용량을 묶으면 거래 유도로 읽힐 수 있어 기본은 끈다
+    im_perk_enabled: bool = False
 
     cors_origins: list[str] = field(default_factory=lambda: ["http://localhost:5173"])
+    # 외부 공유(ngrok·배포) 시 화면·API 접속 코드. 비어 있으면 잠금 없음
+    access_code: str = ""
 
     @property
     def resolved_provider(self) -> Literal["baze", "solar", "gemini", "demo"]:
@@ -150,5 +154,7 @@ class Settings:
             quota_enabled=_bool("QUOTA_ENABLED", True),
             quota_daily_tokens=int(e.get("QUOTA_DAILY_TOKENS", "800")),
             quota_share_tokens=int(e.get("QUOTA_SHARE_TOKENS", "200")),
+            im_perk_enabled=_bool("IM_PERK_ENABLED", False),
             cors_origins=[o.strip() for o in e.get("CORS_ORIGINS", "http://localhost:5173").split(",") if o.strip()],
+            access_code=e.get("ACCESS_CODE", "").strip(),
         )

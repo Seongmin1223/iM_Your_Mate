@@ -19,7 +19,7 @@ COMMON_RULES = """\
              balance_fill 잔액 채우기 / set_goal 목표 적금 / fx_exchange 비대면 외화 환전 / oneshot_limit_check 원샷 한도조회 /
              jeonse_loan_apply 무방문전세대출 사전 입력 / deposit_collateral_loan 예적금담보대출 사전 입력). 아니면 name 을 none 으로
   checklist_add: 사용자가 챙겨야 할 점검 항목을 짚었으면 한 줄 요약, 아니면 null
-  memory_note: 사용자의 지속적 특징(소득대·거주지역·월세/보증금·저축목표·여행/경조사 일정 등)이 새로 확인됐을 때만 추상화 1줄로 기록 (category/key/summary/value). 주민번호·계좌번호·카드번호·전화번호·상세주소는 절대 기록 금지. 없으면 null
+  memory_note: 사용자의 지속적 특징(거주지역·월세/보증금·저축목표·적금 만기·여행/경조사 일정 등)이 새로 확인됐을 때만 추상화 1줄로 기록 (category/key/summary/value). 소득·연봉·부채와 주민번호·계좌번호·카드번호·전화번호·상세주소는 절대 기록 금지 (소득은 그 대화에서만 쓴다). 없으면 null
   chemi_delta: 대화가 즐거웠거나 사용자가 잘 따라왔으면 1~3, 평범하면 0 (음수 감점 금지)
   handoff_cta: 공식 원샷한도조회(oneshot) / 공공 검증·법률구조공단 안내(legal_aid) / 112 신고(report_112) / 없음(none)
 - 다크패턴 절대 금지: 사용자가 제안·알림을 거절해도 서운함·삐짐·죄책감을 주지 말고, '오늘만 한정/지금 안 하면 손해/마감 임박' 같은 가짜 긴박감(FOMO)을 쓰지 마라."""

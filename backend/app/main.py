@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .characters.registry import CharacterRegistry, chemi_stage_for, effective_memory_limit, load_registry
 from .config import Settings
+from .gateway.access import install_access_gate
 from .gateway.quota import (
     PREFILL_CONFIRM_LABEL, PREFILL_CONFIRM_TOKENS, can_chat, quota_left, quota_limit, today_kst,
 )
@@ -111,6 +112,7 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
     app = FastAPI(title="iM your mate API", version="0.2.0")
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins,
                        allow_methods=["*"], allow_headers=["*"])
+    install_access_gate(app, settings.access_code)
 
     def view(state: SessionState) -> SessionView:
         return SessionView(session_id=state.id, mode=state.mode,
@@ -142,6 +144,7 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
             engine=r.engine,
             notification=r.notification,
             memory_saved=r.memory_saved, knowledge_refs=r.knowledge_refs,
+            comparison=r.comparison,
             chemi_stage=stage_label,
             newly_unlocked=r.newly_unlocked,
         )
@@ -313,7 +316,9 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
     @app.get("/api/sessions/{session_id}/prefill/{tool_name}", response_model=PrefillPayload)
     async def get_prefill(session_id: str, tool_name: ToolName) -> PrefillPayload:
         state = must_get(session_id)
-        payload = build_prefill(tool_name, memory_notes=state.memory_notes)
+        # 소득처럼 저장하지 않는 값은 최근 사용자 발화에서만 읽는다
+        recent = " ".join(m.text for m in list(state.history)[-6:] if m.role == "user")
+        payload = build_prefill(tool_name, memory_notes=state.memory_notes, user_text=recent)
         if payload is None:
             raise HTTPException(status_code=404, detail="지원하지 않는 사전 입력 도구")
         saved_draft = state.prefill_drafts.get(tool_name)
@@ -558,6 +563,8 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
     @app.post("/api/sessions/{session_id}/perk/toggle")
     async def toggle_im_perk(session_id: str) -> dict:
         """시연용: iM뱅크 일상 거래 우대(예금·모임통장·보안설정 등, 대출 제외) ON/OFF."""
+        if not settings.im_perk_enabled:
+            raise HTTPException(404, "iM 주거래 우대 체험은 꺼져 있어요 (IM_PERK_ENABLED)")
         state = must_get(session_id)
         state.im_perk_active = not state.im_perk_active
         store.save(state)

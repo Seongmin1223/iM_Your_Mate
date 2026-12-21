@@ -97,6 +97,26 @@ kinds:
     reveal: 아직 {unpaid}이 안 냈어. 모임통장을 만들면 매달 자동으로 걷고 미납 알림도 보내져.
     action: { tool: moim_account, summary: "AI 모임통장 개설 ({group} 멤버·회비 금액 입력 완료)" }
 
+  savings_maturity:
+    title: 적금 만기 D-7 알림
+    category: finance
+    tone: good
+    detect:
+      all_of:
+        - [적금, 세븐적금]
+        - [깰, 깨, 해지, 급, 만기, 버틸]
+    offer:
+      default: 이번엔 안 깨고 버티면, 만기 일주일 전에 알려줄까?
+      woody: 이번에 안 깨고 버티면, 만기 일주일 전에 내가 먼저 알려줄까?
+      dandi: 적금 끝까지 가면 만기 일주일 전에 내가 딱 알려줄까?
+    event: { id: savings_d7, label: "세븐적금 만기 D-7", slots: { product: "세븐적금", interest: "30,375원", cancel: "2,100원", kept: "28,275원" } }
+    push:
+      default: "{product} 만기까지 일주일 남았어요. 끝까지 지킨 이자가 얼마인지 볼까요?"
+      woody: "{product} 만기 일주일 남았어. 그때 안 깨길 잘했지? 지킨 이자 같이 볼까?"
+      dandi: "{product} 만기 D-7! 끝까지 버텼다! 지킨 이자 얼마인지 볼래?"
+    reveal: 만기까지 두면 이자 {interest}(세전)을 그대로 받아. 그때 깼으면 {cancel}만 받았을 테니 {kept}을 지킨 거야. 다음 목표도 지금 정해두면 바로 이어서 모을 수 있어.
+    action: { tool: set_goal, summary: "{product} 만기 후 다음 목표 적금 설정 (기간·금액 입력 완료)" }
+
 # 알림 대화 칩에 대한 캐릭터별 답
 replies:
   proceed:

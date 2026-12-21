@@ -390,9 +390,8 @@ def test_mate_shop_theme_costume_invite_and_im_perk(client):
     masc = client.post(f"/api/sessions/{sid}/mascot/toggle").json()
     assert masc["mascot_mode"] is True
 
-    # iM 주거래 우대 토글 시 일일 메이트 에너지 2배(800 → 1600 + 공유보너스 200 = 1800)
-    perked = client.post(f"/api/sessions/{sid}/perk/toggle").json()
-    assert perked["im_perk_active"] is True and perked["quota_limit"] == 1800
+    # iM 주거래 우대(에너지 2배)는 기본 꺼짐: 거래 실적과 AI 이용량을 묶지 않는다
+    assert client.post(f"/api/sessions/{sid}/perk/toggle").status_code == 404
 
     # 커피 선물로 에너지 회복 (60잎) — 산타 단디 조기 교환(100잎) 후 남은 잎으로 회복하려면 친구 1회 추가 공유 후 확인
     client.post(f"/api/sessions/{sid}/share")
@@ -480,8 +479,8 @@ def test_chemi_stage_evolves_prompt_tone_and_expands_memory_slots():
 def test_prompt_injects_knowledge_and_memory_notes():
     reg = load_registry()
     cards = retrieve_knowledge(Domain.CREDIT, "DSR 알려줘")
-    note = MemoryNote(id="n1", category="profile", key="profile.income_band",
-                      summary="연 소득 약 3,500만 원대", value="3,500만 원", source_character="ttokdi")
+    note = MemoryNote(id="n1", category="housing", key="housing.deposit",
+                      summary="검토 중인 보증금 약 1억 원", value="1억 원", source_character="ttokdi")
     ctx = TurnContext(
         character=reg["ttokdi"],
         user_text="DSR 알려줘",
@@ -494,7 +493,7 @@ def test_prompt_injects_knowledge_and_memory_notes():
     )
     sys_prompt = build_system_prompt(ctx)
     assert "검증된 금융 기준" in sys_prompt and "1.5%" in sys_prompt
-    assert "메이트 기억 노트" in sys_prompt and "연 소득 약 3,500만 원대" in sys_prompt
+    assert "메이트 기억 노트" in sys_prompt and "검토 중인 보증금 약 1억 원" in sys_prompt
     msgs = build_messages(ctx)
     assert msgs[0]["role"] == "system" and msgs[-1] == {"role": "user", "content": "DSR 알려줘"}
 
@@ -505,7 +504,15 @@ def test_memory_extract_cap_pii_firewall_and_delete(client, tmp_path):
     # 추상화 추출
     drafts = extract_memory_drafts("대구 살고 연봉 3,500이야. 월세 50만 원 매달 25일에 나가.")
     keys = {d.key for d in drafts}
-    assert {"profile.region", "profile.income_band", "housing.rent_amount", "housing.rent_day"} <= keys
+    assert {"profile.region", "housing.rent_amount", "housing.rent_day"} <= keys
+    # 소득은 기억 노트에 남기지 않는다 (규칙 추출에서도, 모델이 다른 key로 내보내도)
+    assert not any("income" in k for k in keys)
+    for bad in (
+        MemoryNoteDraft(category="profile", key="profile.income_band", summary="연 소득 약 3,500만 원대", value="3,500만 원"),
+        MemoryNoteDraft(category="profile", key="annual_salary", summary="연봉 1억 원 직장인", value="1억 원"),
+        MemoryNoteDraft(category="profile", key="job", summary="소득 약 4천", value="4천"),
+    ):
+        assert upsert_memory_note([], bad, source_character="ttokdi", turn=1) is None
 
     # PII 방화벽: 정형 개인정보·마스킹 토큰 포함 시 저장 차단
     notes: list[MemoryNote] = []
@@ -571,13 +578,14 @@ def test_prefill_combines_memory_notes_and_mock_bank(client):
     }).json()
     sid = r1["session_id"]
 
-    # 원샷 한도조회 Pre-fill: 기억 노트(소득·보증금·지역) + 목 계좌(신용점수·마통 한도) 결합
+    # 원샷 한도조회 Pre-fill: 기억 노트(보증금·지역) + 이번 대화(소득, 저장 안 함) + 목 계좌(신용점수·마통 한도) 결합
     pf = client.get(f"/api/sessions/{sid}/prefill/oneshot_limit_check").json()
     # 세션 없이 바로 미리보기 엔드포인트도 정상 응답
     pv = client.get("/api/prefill/preview/jeonse_loan_apply")
     assert pv.status_code == 200 and "전세" in pv.json()["title"] and len(pv.json()["fields"]) >= 3
     by_key = {f["key"]: f for f in pf["fields"]}
-    assert by_key["income"]["source"] == "memory_note" and "3,500" in by_key["income"]["value"]
+    assert by_key["income"]["source"] == "chat_context" and "3,500" in by_key["income"]["value"]
+    assert not any("3,500" in n["value"] for n in client.get(f"/api/sessions/{sid}/memory").json())
     assert by_key["deposit"]["source"] == "memory_note" and "1억" in by_key["deposit"]["value"]
     assert by_key["region"]["source"] == "memory_note" and by_key["region"]["value"] == "대구"
     assert by_key["credit_score"]["source"] == "mock_bank"
@@ -642,30 +650,28 @@ def test_deposit_and_jeonse_prefill_with_autofill_suggestions_and_delegation_sco
     assert pf2["income"]["value"] == "" and len(pf2["income"]["suggestions"]) >= 2
 
 
-def test_income_eok_and_fuzzy_memory_prefill_fills_jeonse_and_oneshot(client):
-    # 1) "연봉 1억" + "보증금 2억" 대화 → 규칙 추출로 기억 노트 저장 → 무방문전세대출/원샷 Pre-fill 자동 채움
+def test_income_is_used_in_turn_but_never_remembered(client):
+    # "연봉 1억" + "보증금 2억" → 보증금은 기억 노트, 소득은 그 대화 Pre-fill에만 쓰고 저장하지 않는다
     r1 = client.post("/api/chat", json={
         "daily_mate": "dandi",
         "message": "대구 살고 연봉 1억이야. 보증금 2억 전세 알아보고 있어",
     }).json()
     sid = r1["session_id"]
     notes = client.get(f"/api/sessions/{sid}/memory").json()
-    assert any("1억" in n["value"] for n in notes)
+    assert not any("1억" in n["value"] or "income" in n["key"] for n in notes)
 
     pf_j = client.get(f"/api/sessions/{sid}/prefill/jeonse_loan_apply").json()
     j_map = {f["key"]: f for f in pf_j["fields"]}
-    assert j_map["income"]["source"] == "memory_note" and "1억" in j_map["income"]["value"]
+    assert j_map["income"]["source"] == "chat_context" and "1억" in j_map["income"]["value"]
     assert j_map["deposit"]["source"] == "memory_note" and "2억" in j_map["deposit"]["value"]
 
-    # 2) LLM이 다른 key(예: annual_salary)로 저장한 기억 노트도 키워드 매칭으로 Pre-fill 자동 채움
-    fuzzy_notes = [
+    # 예전 데이터에 소득 노트가 남아 있어도 Pre-fill은 그것을 쓰지 않는다
+    legacy = [
         MemoryNote(id="f1", category="profile", key="annual_salary", summary="연봉 1억 원 직장인", value="1억 원", source_character="ttokdi"),
         MemoryNote(id="f2", category="housing", key="jeonse_budget", summary="희망 보증금 2억 5천만 원", value="2억 5천만 원", source_character="ttokdi"),
     ]
-    pf_f = build_prefill("jeonse_loan_apply", memory_notes=fuzzy_notes)
-    assert pf_f is not None
-    f_map = {f.key: f for f in pf_f.fields}
-    assert f_map["income"].source == "memory_note" and "1억" in f_map["income"].value
+    f_map = {f.key: f for f in build_prefill("jeonse_loan_apply", memory_notes=legacy).fields}
+    assert f_map["income"].value == ""
     assert f_map["deposit"].source == "memory_note" and "2억 5천" in f_map["deposit"].value
 
 

@@ -6,7 +6,7 @@ cards:
     title: 청년월세 특별지원 (2026 지속사업 개편)
     as_of: "2026 기준"
     keywords: [청년월세, 지원금, 월세지원, 청년혜택, 이사비, 교통비, 복지로]
-    memory_keys: [profile.region, profile.income_band, housing.rent_amount]
+    memory_keys: [profile.region, housing.rent_amount]
     related_cards: [spending_rent_tax_credit, credit_housing_subscription]
     handoff_note: "청년월세 특별지원(월 최대 20만 원×24개월) 및 지자체 혜택 확인은 B 영역(단디 선배)으로 연계할 수 있다."
     facts:
@@ -21,7 +21,7 @@ cards:
     title: 월세 세액공제 기준 (총급여 8,000만 원·연 1,400만 원 한도)
     as_of: "2025~2026 세법 기준"
     keywords: [세액공제, 연말정산, 월세, 이체확인증, 확정일자, 홈택스, 공제]
-    memory_keys: [profile.income_band, housing.rent_amount, housing.rent_day]
+    memory_keys: [housing.rent_amount, housing.rent_day]
     related_cards: [spending_youth_rent_subsidy, security_lease_contract]
     handoff_note: "월세 세액공제(총급여 8,000만 원 이하·연 1,400만 원 한도) 서류 준비는 B 영역(단디 선배)과 이어서 볼 수 있다."
     facts:

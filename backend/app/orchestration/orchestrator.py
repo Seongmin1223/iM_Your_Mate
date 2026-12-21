@@ -30,9 +30,10 @@ from ..llm.base import Situation, TurnContext, TurnGenerator
 from ..llm.demo import retry_turn
 from ..memory.notes import extract_memory_drafts, upsert_memory_note
 from ..prefill.engine import build_prefill, infer_action_tool
+from ..products import compare as products
 from ..schemas import (
-    SPECIALIST_DOMAINS, BridgeLine, ChatRequest, Domain, HandoffEvent, HandoffOffer, MateTurn, MemoryNote,
-    Notification, RouteDecision,
+    SPECIALIST_DOMAINS, BridgeLine, ChatRequest, Comparison, Domain, HandoffEvent, HandoffOffer, MateTurn,
+    MemoryNote, MemoryNoteDraft, Notification, RouteDecision,
 )
 from ..triggers.engine import TriggerEngine
 from ..session import Message, PendingOffer, SessionState
@@ -63,6 +64,12 @@ class TurnResult:
     token_label: str = ""
     task_grace: bool = False
     newly_unlocked: list[str] = field(default_factory=list)
+    comparison: Comparison | None = None
+
+
+def _has_talk(state: SessionState) -> bool:
+    """마지막 '새 대화' 이후 사용자가 한 마디라도 했는지."""
+    return any(m.role == "user" for m in state.context())
 
 
 @dataclass
@@ -89,7 +96,9 @@ class Orchestrator:
         new_mate = req.change_daily_mate
         if new_mate and (new_mate != state.daily_mate or state.mode == "specialist"):
             # 일상 메이트 변경: 지금 누구와 있든 새 메이트가 맞이하는 일상 대화창으로
-            return _Switch(new_mate, "mate_change", with_bridge=new_mate != state.active_character)
+            # 아직 나눈 대화가 없으면 인수인계 대사 없이 새 메이트 인사로만 시작한다
+            return _Switch(new_mate, "mate_change",
+                           with_bridge=new_mate != state.active_character and _has_talk(state))
         target = req.target_character
         if target:
             if target == state.daily_mate and (state.mode == "specialist" or target != state.active_character):
@@ -304,7 +313,7 @@ class Orchestrator:
                 state.daily_mate = switch.to
                 state.mode, state.return_stack, state.task_turns = "daily", [], 0
                 situation = "chat" if message else "mate_greeting"
-                handoff_from = old_mate if situation == "mate_greeting" else None
+                handoff_from = old_mate if situation == "mate_greeting" and bridge else None
             elif switch.reason == "daily":
                 state.mode, state.return_stack, state.task_turns = "daily", [], 0
                 # '돌아갈래'만 했으면 환영 인사, 다른 얘기를 꺼냈으면 그 얘기에 답한다
@@ -338,7 +347,8 @@ class Orchestrator:
             situation=situation,
             handoff_from=handoff_from if situation in ("chat", "mate_greeting") else None,
             handoff_summary=self._summary(state, user_text) if handoff_from else None,
-            intro_hint=(fill_names(char.daily_greeting, frm=handoff_from.name) if situation == "mate_greeting"
+            intro_hint=(fill_names(char.daily_greeting, frm=handoff_from.name if handoff_from else None)
+                        if situation == "mate_greeting"
                         else char.welcome_back if handoff_from and switch and switch.reason == "daily"
                         else fill_names(char.intro_template(self.rng), frm=handoff_from.name)
                         if handoff_from and situation == "chat" else None),
@@ -368,6 +378,12 @@ class Orchestrator:
         ctx.knowledge_blocks = format_knowledge_blocks(cards)
         knowledge_refs = [card.id for card in cards]
 
+        # 시나리오 ② 적금 해지 고민: 숫자는 계산 엔진이 만들고 모델은 그 사실만 말로 옮긴다
+        comparison = (products.detect(user_text, char.id)
+                      if situation == "chat" and not offer and "fraud_damage" not in decision.risk_tags else None)
+        if comparison:
+            ctx.knowledge_blocks = [*ctx.knowledge_blocks, products.facts_block(comparison)]
+
         await send("typing", {"character": char.id})
         raw_turn, engine, error = await self._generate(ctx)
         guarded = apply_guardrails(
@@ -381,6 +397,8 @@ class Orchestrator:
         if error:
             notes.append(f"LLM 오류로 목업 응답 사용: {error}")
         turn = guarded.turn
+        if comparison:
+            notes += products.enforce_numbers(turn, comparison)
         # 트리거 레이어 ①: 대화 맥락에 맞는 '때 되면 알려줄까?' 구독 제안 (1탭 행동이 있는 종류만)
         state.pending_subscription = None
         if (situation == "chat" and not offer and masked.text and "fraud_damage" not in decision.risk_tags
@@ -402,6 +420,11 @@ class Orchestrator:
             overlap = sum(1 for v in rule_vals if v and v.replace(" ", "") in turn.memory_note.summary.replace(" ", ""))
             if not (rule_drafts and overlap >= 2):
                 drafts.append(turn.memory_note)
+        if comparison:
+            # 금액 없이 '무엇을 고민 중인지'만 남긴다 (만기 알림·다음 대화가 이어받는 맥락)
+            drafts.append(MemoryNoteDraft(category="goal", key="goal.savings_keep",
+                                          summary="세븐적금 만기 전 해지 고민 (급전 대안 비교함)",
+                                          value="세븐적금 유지 고민"))
         mem_cap = effective_memory_limit(self.settings.memory_max_notes, state.chemi)
         for draft in drafts:
             saved_note = upsert_memory_note(
@@ -486,5 +509,5 @@ class Orchestrator:
             route=decision, notes=notes, engine=engine,
             memory_saved=memory_saved, knowledge_refs=knowledge_refs,
             token_cost=token_cost, token_label=token_label, task_grace=task_grace,
-            newly_unlocked=newly_unlocked,
+            newly_unlocked=newly_unlocked, comparison=comparison,
         )

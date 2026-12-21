@@ -21,7 +21,7 @@ cards:
     title: ISA·IRP 절세 계좌 핵심 & iM증권 연계
     as_of: "2026 기준"
     keywords: [isa, irp, 투자, 주식, etf, 펀드, 절세, 비과세, 연금, iM증권]
-    memory_keys: [goal.saving_target, profile.income_band]
+    memory_keys: [goal.saving_target]
     related_cards: [asset_im_parking_short_saving]
     handoff_note: "만기 자금 굴리기와 ISA·IRP 절세 구조는 C 영역(우디)에서 정리할 수 있다."
     facts:
@@ -51,7 +51,7 @@ cards:
     title: 2030 보유 보험 점검 기준 (실손 중복·보장 공백)
     as_of: "2026 기준"
     keywords: [보험, 실손, 실비, 보장, 중복, iM라이프, 암보험, 증권]
-    memory_keys: [profile.income_band]
+    memory_keys: []
     related_cards: [asset_im_parking_short_saving]
     handoff_note: "보유 보험 실손 중복·공백 점검은 C 영역(우디)에서 정리할 수 있다."
     facts:

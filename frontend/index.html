@@ -3,13 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>iM your mate · 데모</title>
+  <meta name="robots" content="noindex, nofollow">
+  <title>iM your mate (시연용)</title>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#00a497">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="iM your mate">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
-  <link rel="stylesheet" href="/styles.css?v=10">
+  <link rel="stylesheet" href="/styles.css?v=12">
 </head>
 <body>
   <div class="phone" id="phone">
     <div class="statusbar"><span id="clock">9:41</span><span class="sb-right">5G ▮▮▮ 🔋</span></div>
+    <div class="demo-ribbon">시연용 프로토타입 · 실제 iM뱅크 서비스가 아니에요</div>
 
     <!-- ================= 홈 ================= -->
     <section id="screen-home" class="screen home">
@@ -29,11 +37,12 @@
         </div>
       </header>
 
-      <button class="promo" id="promo">
-        <div class="promo-faces" id="promo-faces"></div>
+      <!-- 이 자리는 기존 iM뱅크 게이미피케이션(아쿠아리움) 영역이다. 메이트가 대체하지 않고 그대로 둔다 -->
+      <button class="promo legacy" id="legacy-game" data-legacy>
+        <span class="legacy-ico">🐠</span>
         <div class="promo-text">
-          <span>AI 금융 메이트 · iM your mate</span>
-          <b>나만의 금융 메이트 만나기</b>
+          <span>기존 iM뱅크 서비스 영역</span>
+          <b>iM 아쿠아리움</b>
         </div>
         <span class="chev">›</span>
       </button>
@@ -69,6 +78,12 @@
           <div class="acct-body"><span class="acct-name">저축예금(iM스마트통장)(4821) · <em>한도</em></span><b class="amount">1,284,500원</b></div>
           <button class="pill" data-demo>이체</button>
         </div>
+        <!-- 메이트 진입점: 홈 상단이 아니라 거래 맥락(계좌) 안에서 한마디 건넨다 -->
+        <button class="acct-mate" id="acct-mate">
+          <img id="acct-mate-img" alt="">
+          <span class="acct-mate-text"><b id="acct-mate-name"></b><span id="acct-mate-line">이번 달 월세·고정비 나가기 전에 잔액 같이 볼까?</span></span>
+          <span class="chev">›</span>
+        </button>
         <div class="acct">
           <span class="acct-ico warm">🤝</span>
           <div class="acct-body"><span class="acct-name">모임통장 우리끼리(1102)</span><b class="amount">320,000원</b></div>
@@ -115,11 +130,9 @@
           </div>
           <p class="mem-sub">대화·금융 학습·사기 스파링·친구 초대로 모은 비금전 유대포인트로 코스튬과 테마를 꾸며요.</p>
           <div class="shop-perks">
-            <button class="btn ghost" id="perk-toggle">🌟 iM 주거래 우대 체험 (에너지 2배)</button>
             <button class="btn primary" id="invite-btn">🔗 친구 초대 (+100 P · 잠옷 우디 해금)</button>
             <button class="btn ghost" id="mascot-toggle">🐾 원래 마스코트 모드 켜기 (Lv.1~ 무료)</button>
           </div>
-          <p class="perk-note">※ iM 주거래 우대는 입출금·생활거래 기준이며 <b>대출·투자 상품 실행은 우대 대상에서 제외</b>돼요.</p>
         </div>
         <div class="panel flat">
           <div class="panel-head"><h2>메이트 꾸미기 상점</h2></div>
@@ -242,7 +255,7 @@
             <p id="wh-sub" class="wh-sub"></p>
             <div id="wh-meta" class="wh-meta"></div>
             <div class="wh-guides" id="wh-guides">
-              <button type="button" class="wh-guide" data-guide-msg="대구 살고 연봉 3,500에 월세 50만 원이야">
+              <button type="button" class="wh-guide" data-guide-msg="대구 살고 월세 50만 원 매달 25일에 나가">
                 <b>🧠 기억 노트 채우기</b><span>내 조건 1줄 기억 → Pre-fill 연동</span>
               </button>
               <button type="button" class="wh-guide" data-guide-char="ttokdi" data-guide-msg="보증금 2억 전세대출 알아보고 있어">
@@ -503,6 +516,6 @@
 
     <div id="toast" class="toast hidden"></div>
   </div>
-  <script src="/app.js?v=13"></script>
+  <script src="/app.js?v=15"></script>
 </body>
 </html>
