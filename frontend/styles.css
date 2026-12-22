@@ -853,3 +853,28 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .cmp-ask { font-size: 13.5px; font-weight: 600; }
 .cmp-notes { margin: 0; padding-left: 16px; font-size: 12px; line-height: 1.55; color: var(--muted); }
 .cmp-basis { font-size: 11.5px; color: var(--muted); text-align: right; }
+
+/* ================= 겨울 테마 홈 (현 iM뱅크 시즌 테마 재현) ================= */
+.home.winter { position: relative; background: linear-gradient(#d6ebfb 0, #e3f2fd 190px, var(--bg) 330px); }
+.home.winter > *:not(.snow) { position: relative; z-index: 1; }
+.snow { position: absolute; inset: 0 0 auto 0; height: 300px; pointer-events: none; overflow: hidden; z-index: 0; }
+.snow i { position: absolute; top: -10px; width: 14px; height: 14px; border-radius: 50%; background: rgba(255,255,255,.85); animation: snowfall 9s linear infinite; }
+.snow i:nth-child(1) { left: 8%;  animation-delay: 0s;   transform: scale(.6); }
+.snow i:nth-child(2) { left: 22%; animation-delay: -3s;  }
+.snow i:nth-child(3) { left: 37%; animation-delay: -6s;  transform: scale(.5); }
+.snow i:nth-child(4) { left: 51%; animation-delay: -1.5s; }
+.snow i:nth-child(5) { left: 64%; animation-delay: -4.5s; transform: scale(.7); }
+.snow i:nth-child(6) { left: 76%; animation-delay: -7.5s; }
+.snow i:nth-child(7) { left: 87%; animation-delay: -2.2s; transform: scale(.55); }
+.snow i:nth-child(8) { left: 95%; animation-delay: -5.4s; }
+@keyframes snowfall { from { translate: 0 0; opacity: 0; } 10% { opacity: 1; } to { translate: -18px 300px; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .snow i { animation: none; opacity: .7; top: 40%; } }
+.home.winter .wordmark { display: flex; align-items: center; color: #4a5560; }
+.wm-tree { font-size: 22px; margin: 0 1px; }
+.wm-deco { font-size: 14px; margin-left: 4px; }
+.promo.season { padding: 18px 8px 24px; }
+.promo.season .promo-ico { width: 58px; height: 58px; border-radius: 16px; display: grid; place-items: center; font-size: 30px; background: #fff7cf; box-shadow: inset 0 0 0 3px #7fcf8a; }
+.promo.season .promo-text span { font-size: 15px; color: #333d4b; }
+.promo.season .promo-text b { font-size: 18px; }
+.quick-item.mate { position: relative; color: var(--mint-deep); font-weight: 700; }
+.q-new { position: absolute; top: -6px; right: 6px; font-style: normal; font-size: 9px; font-weight: 800; color: #fff; background: #ff5a5f; border-radius: 99px; padding: 1px 5px; }

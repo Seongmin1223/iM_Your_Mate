@@ -29,7 +29,7 @@ from ..knowledge.retriever import format_knowledge_blocks, retrieve_knowledge
 from ..llm.base import Situation, TurnContext, TurnGenerator
 from ..llm.demo import retry_turn
 from ..memory.notes import extract_memory_drafts, upsert_memory_note
-from ..prefill.engine import build_prefill, infer_action_tool
+from ..prefill.engine import build_prefill, infer_action_tool, refine_tool
 from ..products import compare as products
 from ..schemas import (
     SPECIALIST_DOMAINS, BridgeLine, ChatRequest, Comparison, Domain, HandoffEvent, HandoffOffer, MateTurn,
@@ -443,6 +443,10 @@ class Orchestrator:
             inferred = infer_action_tool(user_text, " ".join(turn.reply_bubbles))
             if inferred is not None:
                 turn.tool_call = inferred
+
+        # 한 번 낸 돈 N빵은 모임통장보다 가벼운 '나에게 송금 요청'으로
+        if situation == "chat":
+            turn.tool_call = refine_tool(turn.tool_call, user_text)
 
         # 실행 도구가 있으면 L6 목 뱅킹 데이터 + L5 기억 노트로 사전 입력(Pre-fill) 채우기
         if turn.tool_call and turn.tool_call.prefill is None:

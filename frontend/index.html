@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="iM your mate">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
-  <link rel="stylesheet" href="/styles.css?v=12">
+  <link rel="stylesheet" href="/styles.css?v=13">
 </head>
 <body>
   <div class="phone" id="phone">
@@ -20,9 +20,10 @@
     <div class="demo-ribbon">시연용 프로토타입 · 실제 iM뱅크 서비스가 아니에요</div>
 
     <!-- ================= 홈 ================= -->
-    <section id="screen-home" class="screen home">
+    <section id="screen-home" class="screen home winter">
+      <div class="snow" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
       <header class="home-top">
-        <div class="wordmark"><b>iM</b>Bank</div>
+        <div class="wordmark"><b>iM</b><span class="wm-tree">🎄</span>Bank<span class="wm-deco">✨❄️</span></div>
         <div class="top-icons">
           <button class="icon-btn" aria-label="시연용 상황 만들기" id="demo-btn">
             <svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3Z"/></svg>
@@ -37,21 +38,22 @@
         </div>
       </header>
 
-      <!-- 이 자리는 기존 iM뱅크 게이미피케이션(아쿠아리움) 영역이다. 메이트가 대체하지 않고 그대로 둔다 -->
-      <button class="promo legacy" id="legacy-game" data-legacy>
-        <span class="legacy-ico">🐠</span>
+      <!-- 기존 iM뱅크 홈 상단 프로모션 배너 (시연용 예시) -->
+      <button class="promo season" data-demo>
+        <span class="promo-ico">💡</span>
         <div class="promo-text">
-          <span>기존 iM뱅크 서비스 영역</span>
-          <b>iM 아쿠아리움</b>
+          <span>전기 사용 줄이면</span>
+          <b>적금 금리가 올라가요</b>
         </div>
         <span class="chev">›</span>
       </button>
 
+      <!-- 퀵메뉴: 머니피쉬(기존 게이미피케이션)는 그대로 두고, 투자라운지 자리에 iM your mate 를 넣는다 -->
       <div class="panel quick">
-        <button class="quick-item" id="quick-mate"><img id="quick-mate-img" alt=""><span>메이트</span></button>
-        <button class="quick-item" data-demo><span class="q-emoji">👑</span><span>모임라운지</span></button>
-        <button class="quick-item" data-demo><span class="q-emoji">📈</span><span>투자라운지</span></button>
+        <button class="quick-item" id="legacy-game"><span class="q-emoji">🐟</span><span>머니피쉬</span></button>
         <button class="quick-item" data-demo><span class="q-emoji">📄</span><span>전자증명서</span></button>
+        <button class="quick-item" data-demo><span class="q-emoji">👑</span><span>모임라운지</span></button>
+        <button class="quick-item mate" id="quick-mate"><img id="quick-mate-img" alt=""><span>iM메이트</span><em class="q-new">NEW</em></button>
       </div>
 
       <!-- 메이트 한마디: 대화에서 구독한 알림이 실제로 발생했을 때만 뜬다 -->
@@ -516,6 +518,6 @@
 
     <div id="toast" class="toast hidden"></div>
   </div>
-  <script src="/app.js?v=15"></script>
+  <script src="/app.js?v=17"></script>
 </body>
 </html>

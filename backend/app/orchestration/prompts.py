@@ -15,7 +15,8 @@ COMMON_RULES = """\
   sticker_id: 아래 스티커 목록 중 지금 분위기에 맞는 것 1개
   reply_bubbles: 말풍선 1~2개. 한 말풍선은 2~3문장 이내, 카톡처럼 짧게
   suggested_replies: 사용자가 바로 누를 수 있는 짧은 다음 말 3개 (사용자 시점 문장)
-  tool_call: 실행이 필요할 때만 (quick_transfer 원탭 퀵이체·가족/친구/축의금 송금 / moim_account 모임통장·정산 / emergency_box_save 비상금박스 저축 /
+  tool_call: 실행이 필요할 때만 (quick_transfer 원탭 퀵이체·가족/친구/축의금 송금 / money_request 나에게 송금 요청: 내가 먼저 낸 밥값·택시비 등 N빵 돌려받기 /
+             moim_account 모임통장: 정기 회비·계속 같이 쓰는 돈일 때만 / emergency_box_save 비상금박스 저축 /
              balance_fill 잔액 채우기 / set_goal 목표 적금 / fx_exchange 비대면 외화 환전 / oneshot_limit_check 원샷 한도조회 /
              jeonse_loan_apply 무방문전세대출 사전 입력 / deposit_collateral_loan 예적금담보대출 사전 입력). 아니면 name 을 none 으로
   checklist_add: 사용자가 챙겨야 할 점검 항목을 짚었으면 한 줄 요약, 아니면 null

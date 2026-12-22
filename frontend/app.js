@@ -78,7 +78,7 @@ const CTA = {
   report_112: { tag: "긴급", text: "피해가 의심되면 지금 바로 신고·지급정지부터!", btn: "112 · 1332 연결", urgent: true },
 };
 const TOOL = {
-  quick_transfer: "원탭 퀵이체", moim_account: "AI 모임통장", emergency_box_save: "비상금박스 저축",
+  quick_transfer: "원탭 퀵이체", money_request: "나에게 송금 요청", moim_account: "AI 모임통장", emergency_box_save: "비상금박스 저축",
   balance_fill: "잔액 채우기", set_goal: "목표 적금 설정", oneshot_limit_check: "원샷 한도조회",
   jeonse_loan_apply: "무방문전세대출 사전 입력", deposit_collateral_loan: "예적금담보대출 사전 입력",
   fx_exchange: "외화 환전",
@@ -113,6 +113,12 @@ const saved = {
   load() { try { return JSON.parse(localStorage.getItem(SAVE_KEY) || "null"); } catch { return null; } },
   store() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ session: S.session, daily: S.daily })); } catch { /* 저장 불가 환경 */ } },
   clear() { try { localStorage.removeItem(SAVE_KEY); } catch { /* 무시 */ } },
+};
+// 마스코트/인간화 보기는 세션과 따로 기억한다: 마지막에 보던 모습으로 다시 시작 ('처음부터 다시'에도 유지)
+const MASCOT_KEY = "iMYourMate.mascotMode";
+const lookPref = {
+  load() { try { return localStorage.getItem(MASCOT_KEY) === "1"; } catch { return false; } },
+  store(on) { try { localStorage.setItem(MASCOT_KEY, on ? "1" : "0"); } catch { /* 저장 불가 환경 */ } },
 };
 
 // ---------- 시작 ----------
@@ -156,6 +162,7 @@ async function init() {
     send({ message: text }, text);
   };
 
+  S.mascotMode = lookPref.load();
   await restore();
   try { S.events = await (await fetch("/api/triggers/events")).json(); } catch { S.events = []; }
   await refreshTriggers();
@@ -166,7 +173,7 @@ async function init() {
 function bindAppShell() {
   document.querySelectorAll(".tb").forEach((b) => (b.onclick = () => switchScreen(b.dataset.screen)));
   $("#fab").onclick = () => openChat();
-  $("#legacy-game").onclick = () => toast("기존 iM뱅크 게이미피케이션 영역이에요. 메이트는 이 자리를 대신하지 않아요");
+  $("#legacy-game").onclick = () => toast("머니피쉬는 기존 iM뱅크 게이미피케이션이에요. 메이트는 이 자리를 대신하지 않아요");
   $("#acct-mate").onclick = () => openChat(() => send({ message: ACCT_MATE_MSG }, ACCT_MATE_MSG));
   $("#quick-mate").onclick = () => openChat();
   $("#chat-back").onclick = closeChat;
@@ -359,7 +366,7 @@ async function restore() {
     Object.assign(S, { session: v.session_id, daily: v.daily_mate, active: v.active_character, mode: v.mode,
                        quotaLeft: v.quota_left, quotaLimit: v.quota_limit });
     renderQuota();
-    refreshShop();
+    await refreshShop();
     msgs.forEach((m) => (m.role === "user" ? userBubble(m.text)
       : m.role === "divider" ? divider() : mateMessage(m.character, "", [m.text], null)));
     system("이전 대화를 이어서 불러왔어요");
@@ -527,7 +534,16 @@ async function readSSE(stream, handler) {
 }
 
 function onEvent(event, data) {
-  if (event === "session") { S.session = data.session_id; saved.store(); }
+  if (event === "session") {
+    const isNew = !S.session;
+    S.session = data.session_id;
+    saved.store();
+    // 새 세션은 서버 기본값(인간화)으로 시작하므로, 마스코트로 보던 사람은 서버에도 맞춰 둔다
+    if (isNew && S.mascotMode) {
+      fetch(`/api/sessions/${S.session}/mascot/toggle`, { method: "POST" })
+        .then((r) => (r.ok ? r.json() : null)).then((d) => d && applyShopData(d)).catch(() => {});
+    }
+  }
   else if (event === "typing") showTyping(data.character);
   else if (event === "bridge") {
     removeTyping();
@@ -1163,6 +1179,7 @@ function applyShopData(data) {
   S.equippedCostumeBadge = cs ? cs.badge : "";
   S.equippedCostumes = data.equipped_costumes || {};
   S.mascotMode = Boolean(data.mascot_mode);
+  lookPref.store(S.mascotMode);
   applyShopVisuals();
   renderQuota();
 
@@ -1269,6 +1286,7 @@ function applyShopData(data) {
 async function toggleMascotMode() {
   if (!S.session) {
     S.mascotMode = !S.mascotMode;
+    lookPref.store(S.mascotMode);
     applyShopVisuals();
     const mascotTxt = S.mascotMode
       ? "🐾 원래 마스코트 모드 적용 중 (클릭해 인간화로)"
@@ -1694,6 +1712,22 @@ const IMBANK_PRESET = {
     timeline: [
       { title: "수취인 계좌 · FDS 이상거래 확인", desc: "정상 계좌 및 사기 이력 없음 확인 완료" },
       { title: "즉시 이체 출금 · 송금 완료", desc: "실시간 계좌이체 처리 및 거래내역 반영 완료" },
+    ],
+  },
+  money_request: {
+    bar: "이체 · 나에게 송금 요청",
+    badge: "요청 보냄",
+    done: true,
+    title: "송금 요청 링크를 보냈어요",
+    sub: "친구가 링크를 누르면 금액이 채워진 이체 화면이 열려요. 받은 금액은 내 계좌로 바로 들어와요.",
+    metrics: [
+      { label: "받을 계좌", value: "iM스마트통장" },
+      { label: "수수료", value: "0원" },
+    ],
+    timeline: [
+      { title: "1인 금액 · 요청 대상 확인", desc: "N빵 금액과 요청할 친구를 본인이 확인 완료" },
+      { title: "카카오톡 송금 요청 링크 발송", desc: "모임통장 개설 없이 링크 한 번으로 요청" },
+      { title: "입금되면 알림", desc: "누가 보냈는지 입금 알림으로 바로 확인" },
     ],
   },
   set_goal: {

@@ -16,7 +16,8 @@ CHARACTER_IDS: tuple[str, ...] = ("dandi", "ttokdi", "woody", "kkeokjeong")
 ToolName = Literal[
     "none",
     "quick_transfer",          # 축의금 등 원탭 퀵이체 (금액·문구 채워서)
-    "moim_account",            # AI 모임통장 개설·초대 / 정산
+    "money_request",           # 나에게 송금 요청: 먼저 낸 돈을 N빵으로 돌려받기 (링크 1번)
+    "moim_account",            # AI 모임통장 개설·초대 / 정기 회비
     "emergency_box_save",      # 참았음 저축 → 비상금박스
     "balance_fill",            # 오픈뱅킹 타행 잔액 채우기
     "set_goal",                # 목표 적금 설정

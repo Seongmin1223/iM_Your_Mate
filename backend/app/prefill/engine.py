@@ -146,6 +146,45 @@ _EBOX_ACT_RE = re.compile(
 )
 _FILL_ACT_RE = re.compile(r"(잔액|부족분).{0,10}(채워|옮겨|가져와)")
 _MOIM_ACT_RE = re.compile(r"(모임통장|데이트통장|회비).{0,12}(정산|만들|개설|걷어|보내)")
+# 모임통장은 '계속 같이 쓰는 돈'(정기 회비·모임통장)일 때만. 한 번 낸 밥값 N빵은 송금 요청이 더 가볍다
+_MOIM_EXPLICIT_RE = re.compile(r"(모임통장|데이트통장|커플통장|회비|매달\s*걷|정기적으로)")
+# 내가 돈을 보내야 하는 쪽 (N빵이라도 송금 요청이 아니라 퀵이체)
+_I_OWE_RE = re.compile(r"(내가|제가|나도)?\s*(보내야|보내줘야|줘야|갚아야|입금해야|송금해야|내\s*몫\s*보내)")
+_PAID_RE = re.compile(r"(내가|제가)\s*(다\s*|먼저\s*)?(냈|쐈|샀|계산했|결제했|긁었)|(돈|원)\s*(돌려\s*)?받아야|송금\s*요청")
+_SHARE_RE = re.compile(r"(n빵|엔빵|더치|나눠|각자|정산|친구들|같이\s*먹|같이\s*탄)", re.I)
+_WHAT_RE = re.compile(r"(밥값|술값|택시비|커피값|숙소비|여행비|선물값|회식비|배달비|간식비|[가-힣]{1,4}값)")
+
+
+def is_money_request(text: str, *, model_chose_money_tool: bool = False) -> bool:
+    """먼저 낸 돈을 나눠 받는 상황인지. 모임통장·정기 회비, 내가 보내야 하는 돈은 제외.
+
+    - 'N명 N빵'처럼 인원·금액이 있으면 송금 요청
+    - '내가 냈어/송금 요청'은 나눠 받는 맥락(N빵·친구들 등)이 있거나, 모델이 이미 송금류 도구를 골랐을 때만
+    """
+    t = text or ""
+    if _MOIM_EXPLICIT_RE.search(t) or _I_OWE_RE.search(t):
+        return False
+    if _extract_split_info(t):
+        return True
+    return bool(_PAID_RE.search(t) and (model_chose_money_tool or _SHARE_RE.search(t)))
+
+
+def refine_tool(tool: ToolCall | None, user_text: str) -> ToolCall | None:
+    """모델이 고른 도구를 상황에 맞게 다듬는다: 한 번 낸 돈 N빵에 모임통장·퀵이체 대신 송금 요청."""
+    if tool and tool.name in ("moim_account", "quick_transfer") and is_money_request(user_text, model_chose_money_tool=True):
+        return ToolCall(name="money_request", summary=_money_request_summary(user_text), requires_confirmation=True)
+    if tool and tool.name == "money_request" and _extract_split_info(user_text):
+        tool.summary = _money_request_summary(user_text)   # 카드 제목에 인원·1인 금액이 보이게
+    return tool
+
+
+def _money_request_summary(text: str) -> str:
+    split = _extract_split_info(text)
+    what = (m.group(1) if (m := _WHAT_RE.search(text or "")) else "")
+    if split:
+        cnt, _, each_str = split
+        return f"{what + ' ' if what else ''}{cnt}명 N빵 · {cnt - 1}명에게 1인 {each_str} 송금 요청"
+    return f"{what + ' ' if what else ''}나에게 송금 요청 링크 보내기".strip()
 _FX_ACT_RE = re.compile(r"(환전해|환전할|엔화\s*바꿔|달러\s*바꿔)")
 _GOAL_ACT_RE = re.compile(
     r"(목표\s*적금|저축\s*목표).{0,10}(설정|만들|등록|시작)"
@@ -185,6 +224,8 @@ def infer_action_tool(user_text: str, reply_text: str = "") -> ToolCall | None:
             summary="오픈뱅킹 잔액 채우기 사전 입력",
             requires_confirmation=True,
         )
+    if is_money_request(u):
+        return ToolCall(name="money_request", summary=_money_request_summary(u), requires_confirmation=True)
     if split := _extract_split_info(u):
         cnt, _, each_str = split
         return ToolCall(
@@ -358,6 +399,36 @@ def build_prefill(
                 amount,
                 _f("memo", "받는 분 통장 표기", memo_val, memo_src, memo_lbl, required=False),
             ],
+        )
+
+    if tool_name == "money_request":
+        split = _extract_split_info(user_text)
+        what = (m.group(1) if (m := _WHAT_RE.search(user_text or "")) else "")
+        if split:
+            cnt, each, each_str = split
+            others = cnt - 1
+            targets = _f("targets", "요청할 사람", f"함께한 {others}명", "chat_context", "대화 맥락",
+                         placeholder="카카오톡 친구·연락처에서 고르기")
+            each_f = _f("each", "1인 요청 금액", each_str, "chat_context", "대화 맥락 (N빵 계산)")
+            total_f = _f("total", "받을 총액", f"{each * others:,}원", "chat_context", "대화 맥락 (N빵 계산)",
+                         required=False)
+        else:
+            amt = _extract_amount(user_text)
+            targets = _f("targets", "요청할 사람", "", "chat_context", "직접 선택",
+                         placeholder="카카오톡 친구·연락처에서 고르기")
+            each_f = _f("each", "1인 요청 금액", amt or "", "chat_context" if amt else "mock_bank",
+                        "대화 맥락" if amt else "직접 입력", placeholder="받을 금액을 입력하세요")
+            total_f = None
+        return PrefillPayload(
+            title="나에게 송금 요청 사전 입력",
+            fields=[f for f in (
+                _f("to_account", "받을 계좌", f"{bank.main_account}", "mock_bank", "iM계좌(목업)"),
+                targets, each_f, total_f,
+                _f("channel", "요청 방법", "카카오톡으로 송금 요청 링크 보내기", "mock_bank", "기본 추천",
+                   suggestions=[_s("문자로 링크 보내기", "카카오톡이 없는 친구", "mock_bank", "선택"),
+                                _s("QR 보여주기", "지금 같이 있을 때", "mock_bank", "선택")]),
+                _f("memo", "요청 메모", f"{what or '오늘'} N빵 고마워!", "chat_context", "대화 맥락", required=False),
+            ) if f is not None],
         )
 
     if tool_name == "moim_account":

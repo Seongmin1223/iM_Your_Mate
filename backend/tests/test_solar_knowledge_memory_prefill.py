@@ -799,14 +799,14 @@ def test_quick_transfer_natural_korean_mom_manwon_attaches_tool_and_prefill(clie
 
 
 def test_expanded_daily_banking_patterns_dutch_coffee_split_rent_and_autodebit(client):
-    # 1) N빵 자동 분할 계산: 8만원 / 4명 = 20,000원
+    # 1) N빵 자동 분할 계산: 8만원 / 4명 = 20,000원 → 모임통장·퀵이체 대신 '나에게 송금 요청' (나머지 3명에게)
     r_n = client.post("/api/chat", json={"daily_mate": "dandi", "message": "방금 밥값 8만원 4명이서 n빵해줘"}).json()
     sid = r_n["session_id"]
     assert r_n["route"]["domain"] == "daily_money"
     tc_n = r_n["turn"]["tool_call"]
-    assert tc_n and tc_n["name"] == "quick_transfer"
+    assert tc_n and tc_n["name"] == "money_request"
     fn = {f["label"]: f["value"] for f in tc_n["prefill"]["fields"]}
-    assert fn["송금 금액"] == "20,000원" and fn["받는 분 통장 표기"] == "N빵 정산"
+    assert fn["1인 요청 금액"] == "20,000원" and fn["받을 총액"] == "60,000원" and "밥값" in fn["요청 메모"]
 
     # 2) 커피 참았음 짠테크 저축 → 비상금박스 5,000원 + 커피 메모
     r_c = client.post("/api/chat", json={"session_id": sid, "message": "오늘 커피 참았어 5천원 저축해줘"}).json()
