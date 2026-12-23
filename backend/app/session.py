@@ -263,6 +263,10 @@ class MemorySessionStore(_GetOrCreate):
     def save(self, state: SessionState) -> None:
         self._sessions[state.id] = state
 
+    def clear_all(self) -> None:
+        with self._lock:
+            self._sessions.clear()
+
 
 class SqliteSessionStore(_GetOrCreate):
     """세션 하나를 JSON 한 줄로 저장한다. 프로토타입 규모에선 이걸로 충분하다.
@@ -317,6 +321,11 @@ class SqliteSessionStore(_GetOrCreate):
                 "ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
                 (state.id, data, time.time()),
             )
+            self._conn.commit()
+
+    def clear_all(self) -> None:
+        with self._lock:
+            self._conn.execute("DELETE FROM sessions")
             self._conn.commit()
 
     def close(self) -> None:

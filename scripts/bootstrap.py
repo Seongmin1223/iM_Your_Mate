@@ -222,12 +222,26 @@ def wait_for_health(base_url: str, *, timeout_sec: float = 25.0, poll_sec: float
     return False
 
 
-def _open_browser_when_ready(base_url: str) -> None:
-    if wait_for_health(base_url):
-        print(f"[실행] 브라우저를 엽니다: {base_url}")
-        webbrowser.open(base_url)
+def _open_browser_when_ready(health_url: str, open_url: str) -> None:
+    if wait_for_health(health_url):
+        print(f"[실행] 브라우저를 엽니다: {open_url}")
+        webbrowser.open(open_url)
     else:
-        print(f"[안내] 서버 응답 대기가 길어지고 있습니다. 준비되면 브라우저에서 {base_url} 로 접속해 주세요.")
+        print(f"[안내] 서버 응답 대기가 길어지고 있습니다. 준비되면 브라우저에서 {open_url} 로 접속해 주세요.")
+
+
+def should_open_setup(env_file: Path, environ: Mapping[str, str] | None = None, *, force: bool = False) -> bool:
+    """최초 실행(키 미설정·LLM_PROVIDER=auto)일 때 /setup 설정 화면으로 안내한다."""
+    if force:
+        return True
+    merged = parse_env_file(env_file)
+    if environ is not None:
+        for k, v in environ.items():
+            if v:
+                merged[k] = v
+    explicit = merged.get("LLM_PROVIDER", "auto").strip().lower()
+    provider, _ = resolve_mode_summary(env_file, environ)
+    return provider == "demo" and explicit in ("", "auto")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -237,6 +251,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", str(DEFAULT_PORT))),
                         help="시작 포트 (충돌 시 +10 범위에서 자동 탐색)")
     parser.add_argument("--no-browser", action="store_true", help="브라우저 자동 실행 생략")
+    parser.add_argument("--setup", action="store_true", help="시작 시 설정 화면(/setup) 열기")
     parser.add_argument("--check-only", action="store_true", help="환경 점검·준비만 수행하고 서버는 띄우지 않음")
     parser.add_argument("--dev", action="store_true", help="requirements-dev.txt 포함 설치")
     args = parser.parse_args(argv)
@@ -275,18 +290,22 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[안내] 포트 {args.port} 사용 중 → 대체 포트 {port}로 실행합니다.")
         base_url = f"http://{args.host}:{port}"
 
+        open_setup = should_open_setup(ENV_FILE, os.environ, force=args.setup)
+        open_url = f"{base_url}/setup" if open_setup else base_url
+
         if args.check_only:
-            print(f"[완료] 사전 점검 통과 (예정 주소: {base_url})")
+            print(f"[완료] 사전 점검 통과 (예정 주소: {open_url})")
             return 0
 
         print("-" * 56)
         print(f"  접속 주소 : {base_url}")
+        print(f"  실행 설정 : {base_url}/setup")
         print(f"  API 문서  : {base_url}/docs")
         print("  종료 방법 : 이 창에서 Ctrl+C 를 누르세요.")
         print("-" * 56)
 
         if not args.no_browser:
-            threading.Thread(target=_open_browser_when_ready, args=(base_url,), daemon=True).start()
+            threading.Thread(target=_open_browser_when_ready, args=(base_url, open_url), daemon=True).start()
 
         cmd = [
             str(venv_py), "-m", "uvicorn", "app.main:app",

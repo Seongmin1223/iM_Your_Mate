@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>iM your mate · 실행 설정</title>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <meta name="theme-color" content="#00b49c">
+  <style>
+    :root {
+      --mint: #00b49c;
+      --mint-deep: #13917f;
+      --mint-soft: #e3f2ef;
+      --bg: #eef1f3;
+      --paper: #ffffff;
+      --ink: #191f28;
+      --sub: #4e5968;
+      --muted: #8b95a1;
+      --line: #e5e8eb;
+      --warn: #c9373c;
+      --warn-bg: #ffeff0;
+      --ok: #0d7a5f;
+      --ok-bg: #e6f7f1;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; padding: 28px 16px;
+      display: flex; align-items: center; justify-content: center;
+      background: linear-gradient(180deg, var(--mint-soft) 0%, var(--bg) 260px);
+      font-family: "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+      color: var(--ink);
+    }
+    .card {
+      width: min(500px, 100%); background: var(--paper); border-radius: 24px;
+      padding: 28px 24px 22px; box-shadow: 0 12px 36px rgba(25, 31, 40, 0.08);
+      border: 1px solid rgba(25, 31, 40, 0.05);
+    }
+    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+    h1 { margin: 0; font-size: 22px; letter-spacing: -0.4px; }
+    .sub { margin: 4px 0 0; font-size: 13.5px; color: var(--sub); line-height: 1.5; }
+    .pill {
+      flex-shrink: 0; font-size: 11.5px; font-weight: 700; padding: 5px 10px;
+      border-radius: 99px; background: var(--mint-soft); color: var(--mint-deep);
+    }
+    .pill.demo { background: #f2f4f6; color: var(--sub); }
+    .notice {
+      background: #fff7e6; color: #7a4b00; border: 1px solid #f7dfaa;
+      border-radius: 12px; padding: 10px 12px; font-size: 12.5px; line-height: 1.5;
+      margin-bottom: 18px;
+    }
+    .providers { display: grid; gap: 8px; margin-bottom: 16px; }
+    .opt {
+      display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px;
+      border: 1.5px solid var(--line); border-radius: 14px; cursor: pointer;
+      transition: border-color .15s, background .15s;
+    }
+    .opt:has(input:checked) { border-color: var(--mint); background: #f3fbf9; }
+    .opt input { margin: 3px 0 0; accent-color: var(--mint-deep); }
+    .opt-body { flex: 1; min-width: 0; }
+    .opt-title { display: flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 700; }
+    .opt-badge { font-size: 11px; font-weight: 600; color: var(--ok); background: var(--ok-bg); padding: 1px 7px; border-radius: 99px; }
+    .opt-desc { margin-top: 2px; font-size: 12.5px; color: var(--sub); line-height: 1.45; }
+    .field { margin-bottom: 12px; }
+    label.lbl { display: block; font-size: 12.5px; font-weight: 700; margin-bottom: 6px; color: var(--sub); }
+    .key-row { display: flex; gap: 8px; }
+    input[type="text"], input[type="password"], input[type="number"] {
+      width: 100%; border: 1.5px solid var(--line); border-radius: 12px;
+      padding: 11px 12px; font-size: 14px; color: var(--ink); outline: none;
+    }
+    input:focus { border-color: var(--mint); }
+    .ghost-btn {
+      border: 1.5px solid var(--line); background: #fff; color: var(--ink);
+      border-radius: 12px; padding: 10px 12px; font-size: 13px; font-weight: 700;
+      cursor: pointer; white-space: nowrap;
+    }
+    .ghost-btn:hover { background: #f7f8fa; }
+    details.adv {
+      margin: 12px 0 14px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
+      background: #fafbfc;
+    }
+    details.adv summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--sub); }
+    .adv-grid { display: grid; gap: 10px; margin-top: 10px; }
+    .check {
+      display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--sub);
+      margin: 12px 0 14px; cursor: pointer;
+    }
+    .check input { accent-color: var(--mint-deep); }
+    .status {
+      display: none; border-radius: 12px; padding: 10px 12px; font-size: 13px;
+      line-height: 1.45; margin-bottom: 14px;
+    }
+    .status.ok { display: block; background: var(--ok-bg); color: var(--ok); border: 1px solid #b6e6d5; }
+    .status.err { display: block; background: var(--warn-bg); color: var(--warn); border: 1px solid #f4c4c6; }
+    .actions { display: flex; gap: 8px; }
+    .btn {
+      border: 0; border-radius: 12px; padding: 13px 16px; font-size: 14.5px;
+      font-weight: 700; cursor: pointer;
+    }
+    .btn.primary { flex: 1; background: var(--mint); color: #fff; }
+    .btn.primary:hover { background: var(--mint-deep); }
+    .btn:disabled { opacity: 0.55; cursor: default; }
+    .foot {
+      margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line);
+      display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+      font-size: 12px; color: var(--muted);
+    }
+    .link-btn { background: none; border: 0; color: var(--sub); font-size: 12px; text-decoration: underline; cursor: pointer; padding: 0; }
+    .link-btn.danger { color: var(--warn); }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="head">
+      <div>
+        <h1>iM your mate</h1>
+        <p class="sub">실행 방식을 선택해주세요. API 키 없이 바로 데모 체험하거나, 본인 키 하나로 실시간 상담을 시작할 수 있어요.</p>
+      </div>
+      <span id="active-pill" class="pill demo">확인 중…</span>
+    </div>
+
+    <div class="notice">
+      <strong>안내:</strong> 시연용 프로토타입이며 실제 iM뱅크 서비스가 아닙니다. 실제 개인정보·계좌번호 대신 <strong>가상 금융정보</strong>를 입력해 주세요. 실시간 LLM 이용 시 API 비용은 <strong>사용자 본인 계정</strong>에 발생합니다.
+    </div>
+
+    <div id="providers" class="providers" role="radiogroup" aria-label="실행 방식 선택"></div>
+
+    <section id="key-section" class="hidden">
+      <div class="field">
+        <label class="lbl" for="api-key">API Key <span id="saved-hint" class="muted"></span></label>
+        <div class="key-row">
+          <input id="api-key" type="password" placeholder="본인의 API 키를 입력하세요" autocomplete="off" spellcheck="false">
+          <button id="toggle-key" type="button" class="ghost-btn">보기</button>
+          <button id="test-btn" type="button" class="ghost-btn">연결 확인</button>
+        </div>
+      </div>
+
+      <details class="adv">
+        <summary>고급 설정 (모델명 · Base URL · 타임아웃)</summary>
+        <div class="adv-grid">
+          <div>
+            <label class="lbl" for="model-input">기본 모델명</label>
+            <input id="model-input" type="text" placeholder="비워 두면 기본 모델 사용">
+          </div>
+          <div id="base-url-wrap" class="hidden">
+            <label class="lbl" for="base-url-input">Base URL</label>
+            <input id="base-url-input" type="text" placeholder="https://...">
+          </div>
+          <div>
+            <label class="lbl" for="timeout-input">타임아웃 (초)</label>
+            <input id="timeout-input" type="number" min="5" max="120" value="25">
+          </div>
+        </div>
+      </details>
+
+      <label class="check">
+        <input id="persist-check" type="checkbox">
+        <span>이 컴퓨터에 설정 저장 (체크 해제 시 이번 실행 동안만 메모리에 유지)</span>
+      </label>
+    </section>
+
+    <div id="status-box" class="status" role="status" aria-live="polite"></div>
+
+    <div class="actions">
+      <button id="start-btn" type="button" class="btn primary">시작하기</button>
+    </div>
+
+    <div class="foot">
+      <span>로컬 전용(127.0.0.1) · 키는 브라우저에 저장하지 않음</span>
+      <div>
+        <a class="link-btn" href="/">앱으로 이동</a>
+        &nbsp;·&nbsp;
+        <button id="reset-btn" type="button" class="link-btn danger">저장된 설정·시연 데이터 초기화</button>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const ORDER = ["demo", "gemini", "solar", "baze"];
+    let state = { providers: {}, selected: "demo" };
+
+    const $ = (id) => document.getElementById(id);
+    const setStatus = (kind, msg) => {
+      const box = $("status-box");
+      if (!msg) { box.className = "status"; box.textContent = ""; return; }
+      box.className = "status " + kind;
+      box.textContent = msg;
+    };
+
+    function updatePill(data) {
+      const pill = $("active-pill");
+      const label = data.is_live ? `실시간 · ${data.engine}` : "데모 모드";
+      pill.textContent = label;
+      pill.className = "pill" + (data.is_live ? "" : " demo");
+    }
+
+    function selectProvider(pid) {
+      state.selected = pid;
+      const meta = state.providers[pid] || {};
+      const isDemo = pid === "demo";
+      $("key-section").classList.toggle("hidden", isDemo);
+      if (!isDemo) {
+        $("model-input").value = meta.current_model || meta.default_model || "";
+        $("base-url-wrap").classList.toggle("hidden", pid === "gemini");
+        $("base-url-input").value = meta.current_base_url || meta.default_base_url || "";
+        $("api-key").value = "";
+        $("saved-hint").textContent = meta.configured && meta.masked_key
+          ? `(저장됨: ${meta.masked_key} — 그대로 쓰려면 비워두세요)`
+          : "";
+      }
+      setStatus("", "");
+    }
+
+    function renderProviders() {
+      const wrap = $("providers");
+      wrap.innerHTML = "";
+      for (const pid of ORDER) {
+        const meta = state.providers[pid];
+        if (!meta) continue;
+        const label = document.createElement("label");
+        label.className = "opt";
+        const radio = document.createElement("input");
+        radio.type = "radio";
+        radio.name = "provider";
+        radio.value = pid;
+        radio.checked = pid === state.selected;
+        radio.addEventListener("change", () => selectProvider(pid));
+
+        const body = document.createElement("div");
+        body.className = "opt-body";
+        const title = document.createElement("div");
+        title.className = "opt-title";
+        title.textContent = meta.label;
+        if (pid !== "demo" && meta.configured) {
+          const b = document.createElement("span");
+          b.className = "opt-badge";
+          b.textContent = `연결 설정됨 ${meta.masked_key}`;
+          title.appendChild(b);
+        }
+        const desc = document.createElement("div");
+        desc.className = "opt-desc";
+        desc.textContent = meta.hint;
+        body.appendChild(title);
+        body.appendChild(desc);
+
+        label.appendChild(radio);
+        label.appendChild(body);
+        wrap.appendChild(label);
+      }
+    }
+
+    async function loadStatus() {
+      try {
+        const res = await fetch("/api/setup/status", { cache: "no-store" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "설정을 불러오지 못했습니다.");
+        state.providers = data.providers || {};
+        state.selected = ORDER.includes(data.active_provider) ? data.active_provider : "demo";
+        $("timeout-input").value = data.timeout_sec || 25;
+        updatePill(data);
+        renderProviders();
+        selectProvider(state.selected);
+      } catch (err) {
+        setStatus("err", err.message || "로컬 서버 상태를 확인하지 못했습니다.");
+      }
+    }
+
+    $("toggle-key").addEventListener("click", () => {
+      const inp = $("api-key");
+      const show = inp.type === "password";
+      inp.type = show ? "text" : "password";
+      $("toggle-key").textContent = show ? "숨기기" : "보기";
+    });
+
+    $("test-btn").addEventListener("click", async () => {
+      const btn = $("test-btn");
+      btn.disabled = true;
+      setStatus("ok", "연결을 확인하고 있습니다…");
+      try {
+        const res = await fetch("/api/setup/test", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            provider: state.selected,
+            api_key: $("api-key").value.trim(),
+            use_saved: true,
+            model: $("model-input").value.trim(),
+            base_url: $("base-url-input").value.trim(),
+            timeout_sec: Math.min(60, Math.max(2, Number($("timeout-input").value) || 12)),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "연결 확인 요청이 실패했습니다.");
+        setStatus(data.ok ? "ok" : "err", data.message);
+      } catch (err) {
+        setStatus("err", err.message || "연결 확인 중 오류가 발생했습니다.");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $("start-btn").addEventListener("click", async () => {
+      const btn = $("start-btn");
+      btn.disabled = true;
+      try {
+        const payload = {
+          provider: state.selected,
+          api_key: state.selected === "demo" ? "" : $("api-key").value.trim(),
+          use_saved: true,
+          model: state.selected === "demo" ? "" : $("model-input").value.trim(),
+          base_url: state.selected === "demo" ? "" : $("base-url-input").value.trim(),
+          timeout_sec: Math.min(120, Math.max(5, Number($("timeout-input").value) || 25)),
+          persist: state.selected === "demo" ? false : $("persist-check").checked,
+        };
+        const res = await fetch("/api/setup/apply", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "설정 적용에 실패했습니다.");
+        $("api-key").value = "";
+        updatePill(data);
+        location.href = "/";
+      } catch (err) {
+        setStatus("err", err.message || "설정을 적용하지 못했습니다.");
+        btn.disabled = false;
+      }
+    });
+
+    $("reset-btn").addEventListener("click", async () => {
+      if (!confirm("저장된 로컬 API 키 설정과 시연 세션 데이터를 모두 초기화할까요?")) return;
+      try {
+        const res = await fetch("/api/setup/reset", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ clear_sessions: true }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "초기화에 실패했습니다.");
+        localStorage.removeItem("im_mate_session");
+        state.providers = data.providers || {};
+        state.selected = "demo";
+        updatePill(data);
+        renderProviders();
+        selectProvider("demo");
+        setStatus("ok", "저장된 로컬 API 키와 시연 데이터를 초기화했습니다.");
+      } catch (err) {
+        setStatus("err", err.message || "초기화 중 오류가 발생했습니다.");
+      }
+    });
+
+    loadStatus();
+  </script>
+</body>
+</html>

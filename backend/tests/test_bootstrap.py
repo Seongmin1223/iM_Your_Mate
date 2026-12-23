@@ -102,3 +102,16 @@ def test_find_available_port_raises_when_all_exhausted(monkeypatch):
     monkeypatch.setattr(bootstrap, "_port_is_free", lambda host, port: False)
     with pytest.raises(RuntimeError, match="모두 사용 중"):
         bootstrap.find_available_port("127.0.0.1", start_port=8000, max_tries=3)
+
+
+def test_should_open_setup_only_on_unconfigured_first_run(tmp_path):
+    env_file = tmp_path / ".env"
+    env_file.write_text("LLM_PROVIDER=auto\n", encoding="utf-8")
+    assert bootstrap.should_open_setup(env_file, {}) is True
+
+    env_file.write_text("LLM_PROVIDER=demo\n", encoding="utf-8")
+    assert bootstrap.should_open_setup(env_file, {}) is False
+    assert bootstrap.should_open_setup(env_file, {}, force=True) is True
+
+    env_file.write_text("LLM_PROVIDER=auto\nGEMINI_API_KEY=fake_key\n", encoding="utf-8")
+    assert bootstrap.should_open_setup(env_file, {}) is False
