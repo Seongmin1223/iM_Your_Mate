@@ -4,7 +4,7 @@
 
 iM뱅크 2030 대상 캐릭터 금융 메이트. 사용자가 고른 1명이 **일상 메이트**로 평소 대화를 맡고, 전문 상담이 필요한 순간에만 **전문 메이트(A~D)** 연결을 부담 없이 제안한다. 역할 구조는 「04. 역할 정리 및 분담 기획안(2026.12.11)」을 따른다.
 
-| 영역 | 담당 (가배치) | 범위 |
+| 영역 | 담당 | 범위 |
 |---|---|---|
 | A 대출·신용·주거자금 (`credit`) | 똑디 선배 | 전월세·신용대출, DSR·마통, 신용점수, 대환·금리인하, 청약 |
 | B 소비·청년혜택·여행 (`spending`) | 단디 선배 | 카드·#마이태그, 청년 지원금, 월세 세액공제, 환전·여행자보험 |
@@ -76,7 +76,7 @@ iM뱅크 2030 대상 캐릭터 금융 메이트. 사용자가 고른 1명이 **�
 
 ## 사전 입력(Pre-fill) 흐름 (L6 목 데이터 + 기억 노트)
 
-- 자금 이동·한도조회·설정이 필요한 7개 도구(`quick_transfer`, `moim_account`, `emergency_box_save`, `balance_fill`, `set_goal`, `oneshot_limit_check`, `fx_exchange`)와 `원샷 한도조회` CTA에 `backend/app/prefill/engine.py`가 사전 입력 초안을 채운다.
+- 자금 이동·송금 요청·한도조회·설정이 필요한 **10종 도구**(`quick_transfer`, `money_request`, `moim_account`, `emergency_box_save`, `balance_fill`, `set_goal`, `oneshot_limit_check`, `jeonse_loan_apply`, `deposit_collateral_loan`, `fx_exchange`)와 `원샷 한도조회` CTA에 `backend/app/prefill/engine.py`가 사전 입력 초안을 채운다.
 - **우선순위 결합:** `알림 조건(trigger_slot)` → `기억 노트(memory_note)` / `대화 맥락(chat_context)` → `iM계좌 목 데이터(mock_bank, 홈 화면 데모 계좌와 동기화)` 순으로 필드를 채우고, 각 항목에 출처 배지를 표시한다.
 - 사용자가 **[사전 입력 확인]** 또는 **[원샷 한도조회 열기]**를 누르면 모든 필드를 직접 수정·검토할 수 있는 2단계 확인 바텀시트(`#prefill-sheet`)가 열린 뒤 실행 확인으로 이어진다.
 
@@ -129,24 +129,43 @@ session → typing → turn → done                                            
 | L1 채널·UI | `frontend/` | 일상 대화창 ↔ 전문 영역 모아보기, 보이는 기억 노트, 과업 보드, Pre-fill 확인 시트, 입력 중 표시 |
 | L2 진입 통제·라우팅 | `backend/app/gateway/` | `quota.py` 한도, `pii.py` 개인정보 마스킹, `router.py` 분야·위험 판별 |
 | L3 AI 오케스트레이션 | `backend/app/orchestration/`, `backend/app/llm/`, `backend/app/knowledge/` | 제안·전환·바톤터치 판단, 검증 금융 지식 팩(Mini-RAG) 주입, Solar·Gemini 구조화 출력(`MateTurn`) |
-| L4 출력 가드레일 | `backend/app/guardrail/filters.py` | 규제 금칙어 교정, 순수 수다 금융 버튼 제거, 본인 확인 강제, 공식 이관 CTA |
+| L4 출력 가드레일 | `backend/app/guardrail/filters.py` | 규제 금칙어 교정, 다크패턴 결정론 차단(confirmshaming·fake_urgency·parasocial·loss_aversion·sneak_bundle·gamified_financial_push), 부정 발화 오부착 방지, 순수 수다 금융 버튼 제거, 본인 확인 강제, 공식 이관 CTA |
 | L5 메모리 | `backend/app/session.py`, `backend/app/memory/` | 최근 10턴, 보이는 기억 노트(상한 12·PII 차단·개별 삭제), 과업 보드, 케미, 쿨다운, 복귀 스택 (SQLite) |
 | L6 코어 뱅킹 연동 | `backend/app/prefill/` | 목 계좌 스냅샷 + 기억 노트 기반 Pre-fill 초안 생성 (실제 원장 실행은 2단계 확인 목업) |
 
 ## 실행
+
+### 간편 실행 (권장 · API 키 없어도 데모 체험 가능)
+
+- **Windows**: 저장소 최상단 `START_WINDOWS.bat` 더블 클릭
+- **macOS**: `START_MAC.command` 실행 (최초 1회 우클릭 → 열기)
+- **Linux**: `./start.sh` 실행
+- Python 3.10+ 확인 → `backend/.venv` 자동 생성·재사용 → 패키지 설치 → `.env` 보호 생성 → `127.0.0.1` 포트(`8000~8010`) 자동 선택 → 브라우저 자동 오픈까지 한 번에 처리합니다.
+- 키가 아직 설정되지 않은 최초 실행 시 로컬 전용 설정 화면(`http://127.0.0.1:<포트>/setup`)이 열리며, **API 키 없이 데모 체험** 또는 **Google Gemini / Upstage Solar / BAZE Gateway** 키 1개로 바로 시작할 수 있습니다. (API 키는 명시적으로 저장 체크한 경우에만 `backend/.env`에 저장되며, 브라우저 저장소·로그에 남기지 않습니다.)
+
+### 개발자용 수동 실행
 
 ```bash
 cd backend
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
 cp .env.example .env        # BAZE_API_KEY (또는 UPSTAGE_API_KEY / GEMINI_API_KEY) 입력 · 비우면 목업 응답
-uvicorn app.main:app --reload --port 8000
+uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-- 화면: http://localhost:8000
-- API 문서: http://localhost:8000/docs
+- 화면: http://127.0.0.1:8000
+- 실행 설정 (로컬 전용): http://127.0.0.1:8000/setup
+- API 문서: http://127.0.0.1:8000/docs
 - LLM 연결 점검: `python -m app.check_llm`
 - 테스트: `pytest -q`
+
+## 검증 현황 (발표 당시 vs 최신 GitHub 버전)
+
+| 구분 | 내용 |
+|---|---|
+| **발표 당시 프로토타입** | 해당 커밋 기준 자동화 테스트 **145건** 통과 · 라이브 레드팀 **23개** 시나리오 수행 |
+| **최신 GitHub 버전** (`feat/public-portfolio-upgrade`) | 적금 해지 방어 비교표·만기 알림, 소득·연봉·부채 비저장, `ACCESS_CODE` 게이트, `4천`/`1억5천` 파싱 및 L4 다크패턴 결정론 규칙(`136acc3`), 원클릭 실행기(`4f4919d`), 로컬 전용 `/setup` 설정 화면(`8173665`) 반영 → 자동화 테스트 **`176 passed, 1 warning`** (오프라인 pytest 실측) |
+| **추가 검증 필요** | macOS·Linux 실기기 런처 기동, 공백 포함 경로 클린 `.venv` 설치, 실 API 키 온라인 `/api/setup/test` 점검, 실제 사용자 대상 상담 품질·사용성 검증 |
 
 ### 외부 공유 (ngrok)
 
@@ -165,13 +184,21 @@ uvicorn app.main:app --reload --port 8000
 | GET | `/api/sessions/{id}` | 현재 모드·메이트, 과업 보드, 기억 노트, 복귀 스택 |
 | GET | `/api/sessions/{id}/messages` | 새로고침 후 대화창 복원용 메시지 목록 |
 | POST | `/api/sessions/{id}/reset-context?clear=false` | 새 대화: AI 맥락만 끊기 (`clear=true`면 이전 대화 기록도 삭제). 메이트·과업 보드·기억 노트·케미 유지 |
-| GET / POST | `/api/sessions/{id}/memory` | 보이는 기억 노트 조회 / 수동 추가(PII 포함 시 422) |
+| POST | `/api/sessions/{id}/checklist/toggle` | 점검 체크리스트 완료 상태 토글 |
+| POST | `/api/sessions/{id}/journeys/{journey_id}/advance` | 과업 보드 진행 단계 이동 |
+| GET / POST | `/api/sessions/{id}/memory` | 보이는 기억 노트 조회 / 수동 추가(PII·소득 포함 시 422) |
 | DELETE | `/api/sessions/{id}/memory/{note_id}` | 기억 노트 항목 개별 삭제 (`DELETE .../memory`는 전체 비우기) |
+| GET | `/api/prefill/preview/{tool_name}` | 세션 없이 Pre-fill 초안 미리보기 |
 | GET | `/api/sessions/{id}/prefill/{tool_name}` | 목 계좌 + 기억 노트 기반 Pre-fill 초안 조회 |
+| POST | `/api/sessions/{id}/prefill/draft` | Pre-fill 작성 중 초안 임시 저장 |
+| POST | `/api/sessions/{id}/prefill/confirm` | Pre-fill 2단계 확인 실행 (목업 코어·심사 연결) |
 | GET / POST / DELETE | `/api/sessions/{id}/subscriptions` | 트리거 알림 구독 조회·수락(`/accept`)·거절(`/decline`)·해지 |
 | GET / POST | `/api/sessions/{id}/notifications` | 발생한 알림 조회·열기(`/{nid}/open`) 및 시연 상황 발생(`/simulate/{event_id}`) |
-| GET / POST | `/api/sessions/{id}/shop` | 메이트 꾸미기 상점 조회 · 아이템 구매/착용(`/{item_id}`) · iM 주거래 우대 토글(`/perk/toggle`) |
+| GET / POST | `/api/sessions/{id}/shop` | 메이트 꾸미기 상점 조회 · 아이템 구매/착용(`/{item_id}`) · iM 주거래 우대 토글(`/perk/toggle`, `IM_PERK_ENABLED=true`일 때만 적용) |
+| POST | `/api/sessions/{id}/mascot/toggle` | 마스코트 표시 모드 토글 |
+| POST | `/api/sessions/{id}/demo/chemi` | 시연용 호감도(케미) 단계 빠른 조절 |
 | POST | `/api/sessions/{id}/share` | 친구 초대 보상 (`+100잎` · 한정 코스튬 해금 · 에너지 보너스) |
+| GET / POST | `/setup`, `/api/setup/{status,test,apply,reset}` | 로컬(`127.0.0.1`) 전용 실행 설정 화면 · 연결 확인 · 무중단 전환 · 키/세션 초기화 (프록시 경유 403 차단) |
 
 요청 필드(`/api/chat`, `/api/chat/stream`):
 
@@ -189,11 +216,14 @@ uvicorn app.main:app --reload --port 8000
 ## 폴더 구조
 
 ```text
+START_WINDOWS.bat / START_MAC.command / start.sh   # OS별 원클릭 실행 진입점
+scripts/bootstrap.py                               # 공통 환경 점검·가상환경·포트 탐색·브라우저 오픈
 backend/
 ├── app/
 │   ├── main.py                 # FastAPI 라우트, SSE, 정적 화면 서빙
-│   ├── config.py               # 환경변수 설정 (Solar / Gemini / 메모리 상한)
-│   ├── check_llm.py            # Solar / Gemini 실연결 점검 스크립트
+│   ├── config.py               # 환경변수 설정 (BAZE / Solar / Gemini / 메모리 상한 / ACCESS_CODE)
+│   ├── setup.py                # 로컬 전용 설정 화면 API (마스킹·연결 확인·무중단 전환·초기화)
+│   ├── check_llm.py            # LLM 실연결 점검 스크립트
 │   ├── schemas.py              # 영역(Domain), MateTurn, MemoryNote, Prefill, 요청/응답
 │   ├── session.py              # L5 세션 상태 + SQLite/메모리 저장소
 │   ├── shop.py                 # 메이트 꾸미기 상점 카탈로그·민트 잎(비금전 목업)
@@ -202,15 +232,15 @@ backend/
 │   │   └── data/*.yaml         # 캐릭터별 페르소나·영역·스티커·제안/전환 대사·대표 과업
 │   ├── gateway/                # L2 pii / quota / router / access(접속 코드)
 │   ├── knowledge/              # 영역별 분리 금융 지식 팩(data/*.yaml) & 연계 그래프 검색기
-│   ├── memory/                 # L5 보이는 기억 노트 (상한 저장·추상화 추출·PII 방화벽)
-│   ├── prefill/                # L6 목 계좌 스냅샷 + 기억 노트 기반 Pre-fill 엔진
+│   ├── memory/                 # L5 보이는 기억 노트 (상한 저장·추상화 추출·PII 방화벽·소득 비저장)
+│   ├── prefill/                # L6 목 계좌 스냅샷 + 기억 노트 기반 Pre-fill 엔진 (10종)
 │   ├── products/               # 상품 기준표·계산식·비교표 (적금 해지 방어)
 │   ├── orchestration/          # L3 orchestrator / prompts
 │   ├── llm/                    # baze(게이트웨이 폴백) / solar / gemini / demo(목업) 생성기
 │   ├── triggers/               # 캐릭터 트리거 레이어 (catalog.yaml / engine.py)
-│   └── guardrail/              # L4 filters
-└── tests/                      # 단위·통합 테스트 (155건)
+│   └── guardrail/              # L4 filters (규제 금칙어·다크패턴 결정론 차단)
+└── tests/                      # 단위·통합 테스트 (14개 파일, 176건 통과)
 frontend/
-├── index.html, app.js, styles.css, manifest.webmanifest, favicon.ico
+├── index.html, app.js, styles.css, setup.html, manifest.webmanifest, favicon.ico
 └── assets/                     # 캐릭터 프로필·리액션 스티커 (경량화본)
 ```
