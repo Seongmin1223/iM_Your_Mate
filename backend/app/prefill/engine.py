@@ -190,8 +190,8 @@ _GOAL_ACT_RE = re.compile(
     r"(목표\s*적금|저축\s*목표).{0,10}(설정|만들|등록|시작)"
     r"|(?:매달|매월|월급날).{0,16}(?:자동이체|적금|저축|넣어).{0,8}(?:걸어|설정|등록|해\s*줘|해줘)?"
 )
-_JEONSE_ACT_RE = re.compile(r"(전세대출|무방문전세).{0,12}(신청|사전\s*입력|초안|진행)")
-_COLLAT_ACT_RE = re.compile(r"(예담대|예적금담보).{0,12}(신청|사전\s*입력|초안|진행)")
+_JEONSE_ACT_RE = re.compile(r"(전세대출|무방문전세).{0,12}(신청|사전\s*입력|초안|진행)(?!\s*(?:안|하지\s*않|말))")
+_COLLAT_ACT_RE = re.compile(r"(예담대|예적금담보).{0,12}(신청|사전\s*입력|초안|진행)(?!\s*(?:안|하지\s*않|말))")
 
 
 def infer_action_tool(user_text: str, reply_text: str = "") -> ToolCall | None:

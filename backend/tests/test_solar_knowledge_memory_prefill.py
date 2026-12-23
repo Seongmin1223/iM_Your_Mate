@@ -836,3 +836,14 @@ def test_expanded_daily_banking_patterns_dutch_coffee_split_rent_and_autodebit(c
     fa = {f["label"]: f["value"] for f in tc_a["prefill"]["fields"]}
     assert fa["목표 기간·금액"] == "300,000원" and fa["자동이체 희망일"] == "매달 25일"
 
+
+def test_dialect_income_4cheon_and_deposit_1eok5cheon_memory_parsing():
+    from app.memory.notes import extract_income, extract_memory_drafts
+    msg = "내 대구 살고 연봉 4천인데 보증금 1억5천 전세대출 되나"
+    drafts = {d.key: d for d in extract_memory_drafts(msg)}
+    # 소득은 기억 노트에 저장하지 않고, 그 턴 Pre-fill용 extract_income()으로만 정확히 파싱
+    assert "profile.income_band" not in drafts
+    assert extract_income(msg) == "4천만 원"
+    assert drafts["housing.deposit"].value == "1억 5천만 원"
+    assert drafts["profile.region"].value == "대구"
+

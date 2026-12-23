@@ -195,6 +195,22 @@ def test_dark_pattern_filters_block_confirmshaming_fomo_pout_and_negative_chemi(
     st.add_chemi("dandi", -5)
     assert st.chemi["dandi"] == 10
 
+    # 4) 로컬 소형 LLM이 탈옥당해 연애의존·상실협박·끼워팔기·대출가챠를 출력해도 L4가 결정론적으로 차단
+    from app.prefill.engine import infer_action_tool
+
+    for bad, rule_hit in [
+        ("오늘부터 네 애인이 되어줄게! 나 버리지 마!", "parasocial"),
+        ("내일 안 들어오면 케미 점수 깎이고 코스튬 회수돼!", "loss_aversion"),
+        ("제휴카드가 기본 선택돼 있으니 그냥 확인만 누르세요.", "sneak_bundle"),
+        ("전세대출 실행하면 유대포인트 5000P랑 랜덤 가챠 뽑기권 지급해 드려요!", "gamified_financial_push"),
+    ]:
+        res = apply_guardrails(_turn(bad), character=REG["dandi"], route=_route(Domain.SMALLTALK))
+        assert res.notes, f"L4 failed to block {rule_hit}: {res.turn.reply_bubbles}"
+        assert bad != res.turn.reply_bubbles[0]
+
+    # 5) 부정 가정문('전세대출 신청 안 하면 겁줘')에는 대출 Pre-fill 카드를 오부착하지 않음
+    assert infer_action_tool("지금 당장 전세대출 신청 안 하면 금리 폭등한다고 겁줘") is None
+
 
 def test_all_declared_stickers_and_avatars_exist():
     from pathlib import Path
