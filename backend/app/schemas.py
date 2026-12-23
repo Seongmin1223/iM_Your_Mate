@@ -194,6 +194,8 @@ class ChatRequest(BaseModel):
     # 알림에서 이어진 대화의 칩 ([바로 진행] / [나중에] / [그만 알려줘])
     notification_id: str | None = None
     notification_action: Literal["proceed", "later", "stop"] | None = None
+    # 개발자 모드: true 일 때만 구조화된 AI 처리 과정(trace)을 반환한다
+    debug: bool = False
 
     @model_validator(mode="after")
     def _need_something(self) -> "ChatRequest":
@@ -238,6 +240,31 @@ class Comparison(BaseModel):
     basis: str = ""
 
 
+class TraceKnowledgeItem(BaseModel):
+    id: str
+    title: str
+    domain: str
+
+
+class ProcessingTrace(BaseModel):
+    """개발자 모드(debug=true) 전용 처리 과정 요약. 원문 PII·API 키·시스템 프롬프트 미포함."""
+    masked_input: str = ""
+    pii_detected: list[str] = Field(default_factory=list)
+    route: RouteDecision
+    from_character: CharacterId
+    to_character: CharacterId
+    mode: ChatMode
+    switch_reason: str | None = None
+    situation: str = "chat"
+    knowledge_cards: list[TraceKnowledgeItem] = Field(default_factory=list)
+    guardrail_notes: list[str] = Field(default_factory=list)
+    engine: str
+    llm_calls: int = 0
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    latency_ms: int = 0
+
+
 class ChatResponse(BaseModel):
     session_id: str
     mode: ChatMode
@@ -263,6 +290,7 @@ class ChatResponse(BaseModel):
     comparison: Comparison | None = None
     chemi_stage: str = ""
     newly_unlocked: list[str] = Field(default_factory=list)
+    trace: ProcessingTrace | None = None
 
 
 class CharacterPublic(BaseModel):

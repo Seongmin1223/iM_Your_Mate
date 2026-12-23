@@ -18,7 +18,7 @@ import httpx
 from ..characters.registry import Character
 from ..orchestration.prompts import CLASSIFY_PROMPT, build_bridge_prompt, build_messages, build_system_prompt
 from ..schemas import SPECIALIST_DOMAINS, BridgeLine, Domain, MateTurn, MemoryCategory, ToolName
-from .base import TurnContext
+from .base import TurnContext, extract_usage
 
 log = logging.getLogger("app.llm")
 
@@ -151,6 +151,7 @@ class SolarGenerator:
         self.base_url = base_url.rstrip("/")
         self.reasoning_effort = reasoning_effort
         self.mode = f"solar:{model}"
+        self.last_usage: tuple[int, int] | None = None
         self._client = client or httpx.AsyncClient(timeout=timeout)
 
     @property
@@ -182,6 +183,7 @@ class SolarGenerator:
         effort: str | None = None,
     ) -> dict[str, Any]:
         target_model = model or self.model
+        self.last_usage = None
         payload: dict[str, Any] = {
             "model": target_model,
             "messages": messages,
@@ -211,6 +213,7 @@ class SolarGenerator:
             raise SolarError(f"HTTP {resp.status_code}: {resp.text[:200]}", status=resp.status_code)
 
         data = resp.json()
+        self.last_usage = extract_usage(data)
         try:
             content = data["choices"][0]["message"]["content"]
             if not isinstance(content, str) or not content.strip():

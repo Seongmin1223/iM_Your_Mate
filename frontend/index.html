@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="iM your mate">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
-  <link rel="stylesheet" href="/styles.css?v=13">
+  <link rel="stylesheet" href="/styles.css?v=14">
 </head>
 <body>
   <div class="phone" id="phone">
@@ -217,6 +217,7 @@
           <div id="top-name" class="top-name">iM your mate</div>
           <div id="top-sub" class="top-sub"></div>
         </div>
+        <button id="dev-badge" class="dev-badge hidden" type="button" title="개발자 모드 끄기">DEV</button>
         <span id="engine" class="engine hidden"></span>
         <button id="change-mate" class="change-mate">메이트 변경</button>
       </header>
@@ -416,6 +417,13 @@
             <button type="button" class="demo-chemi-btn reset" data-chemi-all-score="0">0 초기화</button>
           </div>
         </div>
+        <div class="demo-chemi-box">
+          <div class="demo-chemi-title">🛠️ 개발자 모드 (AI 처리 과정 시각화)</div>
+          <label class="dev-toggle-row">
+            <input type="checkbox" id="dev-mode-toggle">
+            <span>응답 아래에 마스킹·라우팅·지식검색·가드레일·토큰·지연 요약 표시</span>
+          </label>
+        </div>
         <button class="btn ghost sheet-close" data-close="demo-sheet">닫기</button>
       </div>
     </div>
@@ -518,6 +526,6 @@
 
     <div id="toast" class="toast hidden"></div>
   </div>
-  <script src="/app.js?v=17"></script>
+  <script src="/app.js?v=18"></script>
 </body>
 </html>

@@ -89,7 +89,7 @@ const S = { chars: {}, order: [], session: null, daily: null, active: null, mode
             prefillTool: "", prefillTitle: "", localDrafts: {}, journeys: [],
             quotaLeft: null, quotaLimit: null, lastTokenCost: 0, lastTokenLabel: "", taskGrace: false,
             shop: null, equippedThemeClass: "", equippedCostumeBadge: "", equippedCostumes: {},
-            mascotMode: false, chemiStage: "", lastStickerByChar: {} };
+            mascotMode: false, devMode: false, chemiStage: "", lastStickerByChar: {} };
 const ACTION_LABEL = { proceed: "바로 진행", later: "나중에", stop: "그만 알려줘" };
 const MEMORY_CAT = {
   profile: "기본정보", housing: "주거·고정비", goal: "저축·목표",
@@ -120,6 +120,37 @@ const lookPref = {
   load() { try { return localStorage.getItem(MASCOT_KEY) === "1"; } catch { return false; } },
   store(on) { try { localStorage.setItem(MASCOT_KEY, on ? "1" : "0"); } catch { /* 저장 불가 환경 */ } },
 };
+const DEV_KEY = "iMYourMate.devMode";
+const devPref = {
+  load() { try { return localStorage.getItem(DEV_KEY) === "1"; } catch { return false; } },
+  store(on) { try { localStorage.setItem(DEV_KEY, on ? "1" : "0"); } catch { /* 저장 불가 환경 */ } },
+};
+function syncDevUI() {
+  const toggle = $("#dev-mode-toggle");
+  const badge = $("#dev-badge");
+  if (toggle) toggle.checked = Boolean(S.devMode);
+  if (badge) badge.classList.toggle("hidden", !S.devMode);
+}
+function bindDevMode() {
+  S.devMode = devPref.load();
+  syncDevUI();
+  const toggle = $("#dev-mode-toggle");
+  if (toggle) {
+    toggle.onchange = () => {
+      S.devMode = Boolean(toggle.checked);
+      devPref.store(S.devMode);
+      syncDevUI();
+    };
+  }
+  const badge = $("#dev-badge");
+  if (badge) {
+    badge.onclick = () => {
+      S.devMode = false;
+      devPref.store(false);
+      syncDevUI();
+    };
+  }
+}
 
 // ---------- 시작 ----------
 init();
@@ -142,6 +173,7 @@ async function init() {
   renderLounge("#areas");
   renderLounge("#areas-all");
   bindAppShell();
+  bindDevMode();
 
   document.querySelectorAll(".tab").forEach((t) => (t.onclick = () => showView(t.dataset.view)));
   $("#back-daily").onclick = () => send({ target_character: S.daily }, "일상 대화창으로 돌아갈래");
@@ -494,7 +526,7 @@ async function send(payload, echo) {
   setComposer(false);
   setChips([]);
   if (echo) userBubble(echo);
-  const body = { session_id: S.session, daily_mate: S.daily, message: "", ...payload };
+  const body = { session_id: S.session, daily_mate: S.daily, message: "", debug: Boolean(S.devMode), ...payload };
   try {
     const res = await fetch("/api/chat/stream", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
@@ -614,6 +646,7 @@ function renderTurn(r) {
   if (t.handoff_cta && t.handoff_cta !== "none") col.appendChild(ctaCard(t.handoff_cta));
   if (r.offer) col.appendChild(offerCard(r.offer));
   if (t.subscription_offer) col.appendChild(subscriptionCard(t.subscription_offer));
+  if (S.devMode && r.trace) col.appendChild(tracePanel(r.trace));
   if (t.checklist_add) system(`📝 과업 보드에 추가: ${t.checklist_add}`);
   if (r.newly_unlocked?.length) {
     system(`🎉 호감도 달성 해금: ${r.newly_unlocked.join(" · ")}`);
@@ -641,6 +674,48 @@ function renderTurn(r) {
   }
   if (!r.offer) t.suggested_replies.forEach((s) => chips.push({ label: s, payload: { message: s } }));
   setChips(chips);
+}
+
+function tracePanel(tr) {
+  const det = el("details", "trace-panel");
+  const tokIn = tr.input_tokens == null ? "측정 불가" : String(tr.input_tokens);
+  const tokOut = tr.output_tokens == null ? "측정 불가" : String(tr.output_tokens);
+  const sum = el("summary", "", `AI Processing Trace · ${tr.route.domain} · ${tr.latency_ms}ms`);
+  det.appendChild(sum);
+  const list = el("ol", "trace-steps");
+  const add = (num, title, lines) => {
+    const li = el("li");
+    li.appendChild(el("b", "", `${num} ${title}`));
+    lines.filter(Boolean).forEach((ln) => li.appendChild(el("span", "", ln)));
+    list.appendChild(li);
+  };
+  add("01", "입력 처리", [
+    `마스킹 결과: ${tr.masked_input || "(없음)"}`,
+    `감지 PII 유형: ${tr.pii_detected?.length ? tr.pii_detected.join(", ") : "없음"}`,
+  ]);
+  add("02", "의도 분류", [
+    `${tr.route.domain} (신뢰도 ${Number(tr.route.confidence).toFixed(2)}, ${tr.route.source})`,
+    tr.route.risk_tags?.length ? `위험 태그: ${tr.route.risk_tags.join(", ")}` : "",
+  ]);
+  const fromName = S.chars[tr.from_character]?.name || tr.from_character;
+  const toName = S.chars[tr.to_character]?.name || tr.to_character;
+  const roleLine = tr.from_character !== tr.to_character
+    ? `${fromName} → ${toName} (${tr.switch_reason || tr.mode})`
+    : `${toName} 유지 (${tr.mode} · ${tr.situation})`;
+  add("03", "전문 역할 배정", [roleLine]);
+  add("04", "금융 지식 검색", tr.knowledge_cards?.length
+    ? tr.knowledge_cards.map((k) => `${k.id} · ${k.title}`)
+    : ["참조한 지식 카드 없음"]);
+  add("05", "응답 검수 (L4)", tr.guardrail_notes?.length
+    ? tr.guardrail_notes
+    : ["교정·차단 사항 없음"]);
+  add("06", "실행 결과", [
+    `엔진: ${tr.engine} · 모델 호출: ${tr.llm_calls}회`,
+    `토큰(입력/출력): ${tokIn} / ${tokOut}`,
+    `응답 소요시간: ${tr.latency_ms}ms`,
+  ]);
+  det.appendChild(list);
+  return det;
 }
 
 function mateMessage(charId, narration, bubbles, stickerId) {

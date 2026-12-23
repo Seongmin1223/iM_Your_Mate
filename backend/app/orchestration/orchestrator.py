@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import random
+import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
@@ -33,7 +34,7 @@ from ..prefill.engine import build_prefill, infer_action_tool, refine_tool
 from ..products import compare as products
 from ..schemas import (
     SPECIALIST_DOMAINS, BridgeLine, ChatRequest, Comparison, Domain, HandoffEvent, HandoffOffer, MateTurn,
-    MemoryNote, MemoryNoteDraft, Notification, RouteDecision,
+    MemoryNote, MemoryNoteDraft, Notification, ProcessingTrace, RouteDecision, TraceKnowledgeItem,
 )
 from ..triggers.engine import TriggerEngine
 from ..session import Message, PendingOffer, SessionState
@@ -65,6 +66,7 @@ class TurnResult:
     task_grace: bool = False
     newly_unlocked: list[str] = field(default_factory=list)
     comparison: Comparison | None = None
+    trace: ProcessingTrace | None = None
 
 
 def _has_talk(state: SessionState) -> bool:
@@ -203,6 +205,7 @@ class Orchestrator:
             return await self.fallback.generate_turn(ctx), f"{self.fallback.mode} (fallback)", reason[:160]
 
     async def _notification_turn(self, state: SessionState, req: ChatRequest, send) -> TurnResult:
+        started = time.perf_counter()
         n = self.triggers.find(state, req.notification_id)  # type: ignore[arg-type]
         label = {"proceed": "바로 진행", "later": "나중에", "stop": "그만 알려줘"}[req.notification_action]  # type: ignore[index]
         state.history.append(Message(role="user", text=label))
@@ -218,13 +221,35 @@ class Orchestrator:
             domain=Domain.SMALLTALK, situation="chat", notification_action=req.notification_action,
         )
         state.record_turn(today, tokens=token_cost)
+        route_dec = RouteDecision(domain=Domain.SMALLTALK, confidence=1.0, source="forced")
+        trace = (
+            ProcessingTrace(
+                masked_input=label,
+                pii_detected=[],
+                route=route_dec,
+                from_character=state.active_character,  # type: ignore[arg-type]
+                to_character=state.active_character,  # type: ignore[arg-type]
+                mode=state.mode,  # type: ignore[arg-type]
+                switch_reason=None,
+                situation="notification_action",
+                knowledge_cards=[],
+                guardrail_notes=[],
+                engine="trigger-template",
+                llm_calls=0,
+                input_tokens=None,
+                output_tokens=None,
+                latency_ms=int((time.perf_counter() - started) * 1000),
+            )
+            if req.debug else None
+        )
         return TurnResult(
             active=state.active_character, mode=state.mode, handoff=None, turn=turn, offer=None,
             return_to=state.return_stack[-1] if state.return_stack else None,
-            route=RouteDecision(domain=Domain.SMALLTALK, confidence=1.0, source="forced"),
+            route=route_dec,
             notes=[], engine="trigger-template", notification=n,
             token_cost=token_cost, token_label=token_label,
             task_grace=(before_left == 0),
+            trace=trace,
         )
 
     @staticmethod
@@ -238,6 +263,28 @@ class Orchestrator:
     # ---------- 한 턴 ----------
 
     async def run_turn(self, state: SessionState, req: ChatRequest, emit: EventSink | None = None) -> TurnResult:
+        started = time.perf_counter()
+        llm_calls = 0
+        in_tokens = 0
+        out_tokens = 0
+        usage_seen = False
+
+        def add_usage() -> None:
+            nonlocal in_tokens, out_tokens, usage_seen
+            u = getattr(self.generator, "last_usage", None)
+            if isinstance(u, tuple) and len(u) == 2 and all(isinstance(x, int) for x in u):
+                in_tokens += u[0]
+                out_tokens += u[1]
+                usage_seen = True
+
+        async def tracked_classify(text: str, context: str = "") -> tuple[Domain, float] | None:
+            nonlocal llm_calls
+            llm_calls += 1
+            try:
+                return await self.generator.classify(text, context)
+            finally:
+                add_usage()
+
         async def send(event: str, data: dict[str, Any]) -> None:
             if emit:
                 await emit(event, data)
@@ -266,7 +313,7 @@ class Orchestrator:
         if carried and not masked.text:
             decision = RouteDecision(domain=carried.domain, confidence=1.0, source="carry")
         elif user_text:
-            classifier = self.generator.classify if self.generator.is_live else None
+            classifier = tracked_classify if self.generator.is_live else None
             context = "\n".join(
                 f"{'사용자' if m.role == 'user' else self.registry[m.character].name if m.character else '메이트'}: {m.text}"
                 for m in state.recent(1))
@@ -300,8 +347,17 @@ class Orchestrator:
             bridge = None
             if switch.with_bridge and switch.to != prev_id:
                 await send("typing", {"character": prev_id})
+                use_llm_bridge = (
+                    (self.settings.bridge_mode == "llm" or (self.settings.bridge_mode == "auto" and self.generator.is_live))
+                    and self.generator.is_live
+                    and switch.reason not in ("return", "daily", "mate_change")
+                )
+                if use_llm_bridge:
+                    llm_calls += 1
                 bridge = await self._bridge(frm, to, user_text, returning=switch.reason in ("return", "daily"),
                                             handover=switch.reason == "mate_change")
+                if use_llm_bridge:
+                    add_usage()
                 await send("bridge", {"from_character": prev_id, "to_character": switch.to,
                                       "reason": switch.reason, "bridge": bridge.model_dump()})
             handoff = HandoffEvent(from_character=prev_id, to_character=switch.to,  # type: ignore[arg-type]
@@ -385,7 +441,11 @@ class Orchestrator:
             ctx.knowledge_blocks = [*ctx.knowledge_blocks, products.facts_block(comparison)]
 
         await send("typing", {"character": char.id})
+        if self.generator.is_live:
+            llm_calls += 1
         raw_turn, engine, error = await self._generate(ctx)
+        if self.generator.is_live:
+            add_usage()
         guarded = apply_guardrails(
             raw_turn, character=char, route=ctx.route, mode=state.mode,
             offering=offer is not None,
@@ -507,11 +567,33 @@ class Orchestrator:
             after_left == 0 and (before_left == 0 or state.mode == "specialist")
         )
 
+        trace = (
+            ProcessingTrace(
+                masked_input=masked.text,
+                pii_detected=list(masked.found),
+                route=ctx.route,
+                from_character=prev_id,  # type: ignore[arg-type]
+                to_character=char.id,  # type: ignore[arg-type]
+                mode=state.mode,  # type: ignore[arg-type]
+                switch_reason=(switch.reason if switch else None),
+                situation=situation,
+                knowledge_cards=[
+                    TraceKnowledgeItem(id=c.id, title=c.title, domain=c.domain.value) for c in cards
+                ],
+                guardrail_notes=list(notes),
+                engine=engine,
+                llm_calls=llm_calls,
+                input_tokens=(in_tokens if usage_seen else None),
+                output_tokens=(out_tokens if usage_seen else None),
+                latency_ms=int((time.perf_counter() - started) * 1000),
+            )
+            if req.debug else None
+        )
         return TurnResult(
             active=char.id, mode=state.mode, handoff=handoff, turn=turn, offer=offer,
             return_to=state.return_stack[-1] if state.return_stack else None,
             route=decision, notes=notes, engine=engine,
             memory_saved=memory_saved, knowledge_refs=knowledge_refs,
             token_cost=token_cost, token_label=token_label, task_grace=task_grace,
-            newly_unlocked=newly_unlocked, comparison=comparison,
+            newly_unlocked=newly_unlocked, comparison=comparison, trace=trace,
         )

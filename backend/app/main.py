@@ -150,6 +150,7 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
             comparison=r.comparison,
             chemi_stage=stage_label,
             newly_unlocked=r.newly_unlocked,
+            trace=r.trace,
         )
 
     def open_session(req: ChatRequest) -> SessionState:

@@ -24,7 +24,7 @@ import httpx
 from ..characters.registry import Character
 from ..orchestration.prompts import CLASSIFY_PROMPT, build_bridge_prompt, build_messages
 from ..schemas import BridgeLine, Domain, MateTurn
-from .base import TurnContext
+from .base import TurnContext, extract_usage
 from .solar import CLASSIFY_JSON_SCHEMA, _parse_json_content, bridge_json_schema, turn_json_schema
 
 log = logging.getLogger("app.llm")
@@ -106,6 +106,7 @@ class BazeGenerator:
         self.reasoning_effort = reasoning_effort
         self.last_model = cleaned[0]
         self.last_tier = "tier2"
+        self.last_usage: tuple[int, int] | None = None
         # BAZE 게이트웨이의 trailing slash 리다이렉트(301/307)에서도 POST 본문을 잃지 않도록 follow_redirects=True
         self._client = client or httpx.AsyncClient(timeout=timeout, follow_redirects=True)
 
@@ -194,6 +195,7 @@ class BazeGenerator:
             raise BazeError(f"HTTP {resp.status_code}: {resp.text[:200]}", status=resp.status_code, model=model)
 
         data = resp.json()
+        self.last_usage = extract_usage(data)
         try:
             content = data["choices"][0]["message"]["content"]
             if not isinstance(content, str) or not content.strip():
@@ -218,6 +220,7 @@ class BazeGenerator:
     ) -> dict[str, Any]:
         errors: list[str] = []
         last_status: int | None = None
+        self.last_usage = None
         for idx, model in enumerate(models):
             try:
                 fell_back = tier == "tier1" and primary_len is not None and idx >= primary_len

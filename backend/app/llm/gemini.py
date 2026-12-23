@@ -16,7 +16,7 @@ from ..characters.registry import Character
 from ..orchestration.prompts import CLASSIFY_PROMPT, build_bridge_prompt, build_history, build_system_prompt
 from ..schemas import BridgeLine, Domain, MateTurn, MemoryCategory, ToolName
 from ..schemas import SPECIALIST_DOMAINS
-from .base import TurnContext
+from .base import TurnContext, extract_usage
 
 log = logging.getLogger("app.llm")
 
@@ -129,10 +129,12 @@ class GeminiGenerator:
         self.model = model
         self.classify_model = classify_model or model
         self.mode = f"gemini:{model}"
+        self.last_usage: tuple[int, int] | None = None
         self._client = client or httpx.AsyncClient(timeout=timeout)
 
     async def _call(self, system: str, contents: list[dict], schema: dict, temperature: float,
                     max_tokens: int = 2048, model: str | None = None, thinking: str = "low") -> dict:
+        self.last_usage = None
         model = model or self.model
         effective_thinking = _thinking_level_for(model, thinking)
         config: dict[str, Any] = {
@@ -168,6 +170,7 @@ class GeminiGenerator:
         if resp.status_code != 200:
             raise GeminiError(f"HTTP {resp.status_code}: {resp.text[:200]}", status=resp.status_code)
         data = resp.json()
+        self.last_usage = extract_usage(data)
         try:
             cand = data["candidates"][0]
             # 사고 요약(thought) 파트는 빼고 실제 답 텍스트만 모은다

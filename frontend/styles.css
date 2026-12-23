@@ -878,3 +878,25 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .promo.season .promo-text b { font-size: 18px; }
 .quick-item.mate { position: relative; color: var(--mint-deep); font-weight: 700; }
 .q-new { position: absolute; top: -6px; right: 6px; font-style: normal; font-size: 9px; font-weight: 800; color: #fff; background: #ff5a5f; border-radius: 99px; padding: 1px 5px; }
+
+/* ================= 개발자 모드 AI Processing Trace ================= */
+.dev-badge {
+  font-size: 10px; font-weight: 800; letter-spacing: .4px; color: #fff;
+  background: #191f28; border-radius: 99px; padding: 3px 7px; margin-right: 4px;
+}
+.dev-toggle-row {
+  display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; color: var(--sub); line-height: 1.45; cursor: pointer;
+}
+.dev-toggle-row input { margin-top: 2px; accent-color: var(--mint-deep); }
+.trace-panel {
+  margin-top: 6px; background: #141920; color: #d8e1ea; border-radius: 12px;
+  padding: 8px 10px; font-size: 11.5px; line-height: 1.45; border: 1px solid #2c3540;
+}
+.trace-panel summary {
+  cursor: pointer; font-weight: 700; color: #5ce1c9; list-style: none;
+}
+.trace-panel summary::-webkit-details-marker { display: none; }
+.trace-steps { margin: 8px 0 2px; padding: 0; list-style: none; display: grid; gap: 6px; }
+.trace-steps li { border-top: 1px solid #252f3a; padding-top: 5px; display: flex; flex-direction: column; gap: 2px; }
+.trace-steps b { color: #f2f5f8; font-size: 11px; }
+.trace-steps span { color: #b5c2cf; word-break: break-word; }
