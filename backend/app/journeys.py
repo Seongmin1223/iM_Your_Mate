@@ -48,7 +48,7 @@ JOURNEYS: tuple[JourneyDef, ...] = (
                 actor="똑디 · AI 준비",
                 actor_kind="ai",
                 detail="연소득·보증금·기존 부채를 바탕으로 청년 버팀목/은행 전세대출 후보와 DSR 여유를 사전 정리해요.",
-                checks=("기억 노트 기반 소득·보증금 자동 반영", "미사용 마통·할부 정리 체크", "원샷 한도조회 초안 준비"),
+                checks=("기억 노트 기반 보증금 자동 반영 (소득 비저장)", "미사용 마통·할부 정리 체크", "원샷 한도조회 초안 준비"),
                 eta="즉시 (AI 메이트)",
                 tool="oneshot_limit_check",
             ),
@@ -376,6 +376,19 @@ def serialize_journeys(
                     if has_draft and j_draft else ""
                 ),
             })
+        confirmed_steps = [st.label for idx, st in enumerate(j.steps) if idx < completed]
+        next_step = (
+            j.steps[completed + 1].label
+            if not is_done and (completed + 1) < total
+            else ("" if is_done else "최종 완료")
+        )
+        missing_inputs: list[str] = []
+        if not is_done:
+            if j_draft and j_draft["step_index"] == active_idx:
+                rem = max(0, int(j_draft.get("total", 0)) - int(j_draft.get("filled", 0)))
+                if rem:
+                    missing_inputs.append(f"중간 저장 초안 미입력 {rem}칸")
+            missing_inputs.extend(cur_step.checks[:2])
         out.append({
             "id": j.id,
             "title": j.title,
@@ -388,6 +401,11 @@ def serialize_journeys(
             "is_done": is_done,
             "status_text": status_text,
             "bank_stage": bank_stage,
+            "status_scope": "prototype_simulation",
+            "status_badge": "시연 상태 (실제 은행 심사 미연동)",
+            "confirmed_steps": confirmed_steps,
+            "missing_inputs": missing_inputs,
+            "next_step": next_step,
             "draft": j_draft,
             "steps": steps_out,
         })
