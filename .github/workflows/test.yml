@@ -52,6 +52,7 @@ jobs:
       - name: Run offline tests with coverage (exclude live API tests)
         working-directory: backend
         run: |
+          set -o pipefail
           pytest -m "not live" --cov=app --cov-report=term-missing --cov-report=xml | tee pytest-summary.txt
           {
             echo "### Offline Test & Coverage Summary (Python ${{ matrix.python-version }})"
