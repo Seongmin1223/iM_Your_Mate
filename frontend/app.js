@@ -821,11 +821,74 @@ function removeTyping() { $("#typing")?.remove(); }
 function offerCard(o) {
   const card = el("div", `card${o.urgent ? " urgent" : ""}`);
   card.appendChild(el("div", "tag", `${o.urgent ? "⚠ 잠깐! " : ""}전문 ${o.area} · ${o.area_name}`));
+  if (o.reason) card.appendChild(el("div", "offer-reason", o.reason));
+
+  const items = Array.isArray(o.context_items) ? o.context_items : [];
+  const editors = [];
+  let editOpen = false;
+  let editBox = null;
+  let summaryList = null;
+
+  if (items.length) {
+    const wrap = el("div", "handoff-box");
+    wrap.appendChild(el("div", "handoff-head", "현재까지 확인한 상담 내용"));
+    summaryList = el("ul", "handoff-list");
+    items.forEach((it) => {
+      const li = el("li");
+      const line = `${it.label}: ${it.value}`;
+      li.appendChild(el("span", "handoff-txt", line));
+      li.appendChild(el("em", `handoff-src${it.ephemeral ? " eph" : ""}`, it.ephemeral ? "이번 대화 · 저장 안 함" : "기억 노트"));
+      summaryList.appendChild(li);
+      editors.push({ label: it.label, value: it.value, keep: true });
+    });
+    wrap.appendChild(summaryList);
+
+    editBox = el("div", "handoff-edit hidden");
+    editors.forEach((st, idx) => {
+      const row = el("div", "handoff-edit-row");
+      const chk = document.createElement("input");
+      chk.type = "checkbox";
+      chk.checked = true;
+      chk.ariaLabel = `${st.label} 포함`;
+      const inp = document.createElement("input");
+      inp.type = "text";
+      inp.value = st.value;
+      inp.maxLength = 60;
+      inp.ariaLabel = `${st.label} 내용`;
+      chk.onchange = () => { st.keep = Boolean(chk.checked); inp.disabled = !st.keep; };
+      inp.oninput = () => { st.value = inp.value; };
+      row.append(chk, el("span", "handoff-edit-lbl", st.label), inp);
+      editBox.appendChild(row);
+    });
+    wrap.appendChild(editBox);
+    card.appendChild(wrap);
+  }
+
   const btns = el("div", "btns");
+  let editBtn = null;
+  if (items.length) {
+    editBtn = el("button", "btn ghost", "내용 수정");
+    editBtn.onclick = () => {
+      editOpen = !editOpen;
+      editBox.classList.toggle("hidden", !editOpen);
+      summaryList.classList.toggle("hidden", editOpen);
+      editBtn.textContent = editOpen ? "미리보기" : "내용 수정";
+    };
+  }
   const yes = el("button", `btn primary${o.urgent ? " urgent" : ""}`, o.label);
   const no = el("button", "btn ghost", "괜찮아");
-  yes.onclick = () => { disable(card); send({ accept_offer: true }, o.label); };
+  yes.onclick = () => {
+    disable(card);
+    const payload = { accept_offer: true };
+    if (items.length) {
+      payload.handoff_context = editors
+        .filter((st) => st.keep && st.value.trim())
+        .map((st) => `${st.label}: ${st.value.trim()}`);
+    }
+    send(payload, o.label);
+  };
   no.onclick = () => { disable(card); send({ decline_offer: true, message: "괜찮아, 다음에" }, "괜찮아, 다음에"); };
+  if (editBtn) btns.append(editBtn);
   btns.append(yes, no);
   card.appendChild(btns);
   return card;

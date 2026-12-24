@@ -194,6 +194,8 @@ class ChatRequest(BaseModel):
     # 알림에서 이어진 대화의 칩 ([바로 진행] / [나중에] / [그만 알려줘])
     notification_id: str | None = None
     notification_action: Literal["proceed", "later", "stop"] | None = None
+    # 전환 수락 시 고객이 검토·수정·제외한 인수인계 요약 항목 (일시 전달용, 장기 기억에 저장하지 않음)
+    handoff_context: list[str] | None = None
     # 개발자 모드: true 일 때만 구조화된 AI 처리 과정(trace)을 반환한다
     debug: bool = False
 
@@ -207,6 +209,15 @@ class ChatRequest(BaseModel):
         return self
 
 
+class HandoffContextItem(BaseModel):
+    """전환 제안 카드에 표시할 인수인계 조건 항목. ephemeral=True 는 이번 대화에서만 전달하고 저장하지 않음."""
+    key: str
+    label: str
+    value: str
+    source: Literal["memory_note", "chat_context"] = "memory_note"
+    ephemeral: bool = False
+
+
 class HandoffOffer(BaseModel):
     """'필요하면 같이 볼까?' 수준의 opt-in 제안. 사용자가 수락해야 전환된다."""
     to_character: CharacterId
@@ -214,6 +225,8 @@ class HandoffOffer(BaseModel):
     area_name: str
     label: str              # 수락 버튼 문구
     urgent: bool = False    # D 영역 위험 신호 (서명·클릭 직전)
+    reason: str = ""
+    context_items: list[HandoffContextItem] = Field(default_factory=list)
 
 
 class HandoffEvent(BaseModel):

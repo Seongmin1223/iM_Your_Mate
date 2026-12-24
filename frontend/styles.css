@@ -917,3 +917,17 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .source-caution { font-size: 11.5px; color: #8a5300; background: #fff7e6; border-radius: 8px; padding: 4px 7px; line-height: 1.4; }
 .source-link { font-size: 11.5px; color: var(--mint-deep); font-weight: 700; text-decoration: none; }
 .source-link:hover { text-decoration: underline; }
+
+/* ================= 전문 상담 인수인계 요약 ================= */
+.offer-reason { font-size: 12.5px; color: var(--sub); line-height: 1.45; }
+.handoff-box { background: #f8fafb; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: grid; gap: 6px; }
+.handoff-head { font-size: 11.5px; font-weight: 800; color: var(--ink); }
+.handoff-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 12px; }
+.handoff-list li { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; }
+.handoff-txt { color: var(--ink); }
+.handoff-src { font-style: normal; font-size: 10px; font-weight: 700; color: var(--mint-deep); background: var(--mint-soft); padding: 1px 6px; border-radius: 99px; white-space: nowrap; }
+.handoff-src.eph { color: #8a5300; background: #fff4e5; }
+.handoff-edit { display: grid; gap: 6px; }
+.handoff-edit-row { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 6px; font-size: 12px; }
+.handoff-edit-lbl { color: var(--sub); font-weight: 700; white-space: nowrap; }
+.handoff-edit-row input[type="text"] { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 4px 7px; font-size: 12px; }

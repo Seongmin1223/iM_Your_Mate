@@ -29,13 +29,13 @@ from ..journeys import track_journey_from_turn
 from ..knowledge.retriever import format_knowledge_blocks, retrieve_knowledge
 from ..llm.base import Situation, TurnContext, TurnGenerator
 from ..llm.demo import retry_turn
-from ..memory.notes import extract_memory_drafts, upsert_memory_note
+from ..memory.notes import extract_income, extract_memory_drafts, upsert_memory_note
 from ..prefill.engine import build_prefill, infer_action_tool, refine_tool
 from ..products import compare as products
 from ..schemas import (
-    SPECIALIST_DOMAINS, BridgeLine, ChatRequest, Comparison, Domain, HandoffEvent, HandoffOffer,
-    KnowledgeSource, MateTurn, MemoryNote, MemoryNoteDraft, Notification, ProcessingTrace,
-    RouteDecision, TraceKnowledgeItem,
+    SPECIALIST_DOMAINS, BridgeLine, ChatRequest, Comparison, Domain, HandoffContextItem,
+    HandoffEvent, HandoffOffer, KnowledgeSource, MateTurn, MemoryNote, MemoryNoteDraft,
+    Notification, ProcessingTrace, RouteDecision, TraceKnowledgeItem,
 )
 from ..triggers.engine import TriggerEngine
 from ..session import Message, PendingOffer, SessionState
@@ -81,6 +81,64 @@ class _Switch:
     to: str
     reason: str            # accepted | direct | return | daily | risk
     with_bridge: bool = True
+
+
+_DOMAIN_HANDOFF_REASON: dict[Domain, str] = {
+    Domain.CREDIT: "대출·주거자금·신용 조건은 전문 영역(A)에서 기준과 절차를 정확히 정리할 수 있어요.",
+    Domain.SPENDING: "카드·청년지원금·세액공제·환전 조건은 전문 영역(B)에서 빠짐없이 비교할 수 있어요.",
+    Domain.ASSET: "적금 유지·중도해지 손실·만기 자금 설계는 전문 영역(C)에서 차분히 따져볼 수 있어요.",
+    Domain.SECURITY: "계약서·의심 문자·보안 점검은 전문 영역(D)의 체크리스트와 공공 검증 안내가 필요해요.",
+}
+
+_MEMORY_KEY_LABELS: dict[str, str] = {
+    "profile.region": "거주 지역",
+    "housing.rent_amount": "월세",
+    "housing.rent_day": "출금일",
+    "housing.deposit": "목표 보증금",
+    "housing.move_plan": "현재 상황",
+    "goal.saving_target": "저축 목표",
+    "goal.savings_keep": "적금 고민",
+    "schedule.payday": "월급날",
+    "schedule.travel": "여행 일정",
+    "spending.travel_budget": "여행 예산",
+}
+
+
+def _handoff_reason(domain: Domain, urgent: bool) -> str:
+    if urgent:
+        return "서명·클릭 직전 위험 신호가 감지되어 전문 영역(D)에서 먼저 안전 점검이 필요해요."
+    return _DOMAIN_HANDOFF_REASON.get(domain, "전문 상담이 필요한 주제로 보여 연결을 제안해요.")
+
+
+def _build_handoff_items(
+    memory_notes: list[MemoryNote],
+    masked_text: str,
+) -> list[HandoffContextItem]:
+    items: list[HandoffContextItem] = []
+    seen_keys: set[str] = set()
+    # 소득·연봉은 장기 기억에 저장하지 않고 이번 대화(ephemeral=True)로만 인수인계한다
+    income = extract_income(masked_text)
+    if income:
+        items.append(HandoffContextItem(
+            key="chat.income", label="연 소득", value=income,
+            source="chat_context", ephemeral=True,
+        ))
+        seen_keys.add("chat.income")
+    for note in memory_notes:
+        if note.key in seen_keys:
+            continue
+        label = _MEMORY_KEY_LABELS.get(note.key, note.category)
+        value = (note.value or note.summary).strip()
+        if not value:
+            continue
+        items.append(HandoffContextItem(
+            key=note.key, label=label, value=value,
+            source="memory_note", ephemeral=False,
+        ))
+        seen_keys.add(note.key)
+        if len(items) >= 6:
+            break
+    return items
 
 
 class Orchestrator:
@@ -169,6 +227,7 @@ class Orchestrator:
             area_name=owner.area_name,
             label=f"{josa(owner.name, '이랑')} 같이 보기",
             urgent=urgent,
+            reason=_handoff_reason(decision.domain, urgent),
         )
 
     # ---------- 생성 ----------
@@ -395,6 +454,13 @@ class Orchestrator:
         if offer:
             situation = "offer"
 
+        handoff_summary = None
+        if handoff_from:
+            if req.accept_offer and req.handoff_context is not None:
+                cleaned_items = [mask_pii(str(x).strip()).text for x in req.handoff_context if str(x).strip()]
+                handoff_summary = " / ".join(x for x in cleaned_items if x)[:300] or None
+            else:
+                handoff_summary = self._summary(state, user_text)
         ctx = TurnContext(
             character=char,
             user_text=user_text if situation not in ("entry", "welcome_back", "mate_greeting") else "",
@@ -404,7 +470,7 @@ class Orchestrator:
             mode=state.mode,
             situation=situation,
             handoff_from=handoff_from if situation in ("chat", "mate_greeting") else None,
-            handoff_summary=self._summary(state, user_text) if handoff_from else None,
+            handoff_summary=handoff_summary,
             intro_hint=(fill_names(char.daily_greeting, frm=handoff_from.name if handoff_from else None)
                         if situation == "mate_greeting"
                         else char.welcome_back if handoff_from and switch and switch.reason == "daily"
@@ -514,6 +580,10 @@ class Orchestrator:
             )
             if saved_note and all(x.id != saved_note.id for x in memory_saved):
                 memory_saved.append(saved_note)
+
+        # 제안 카드의 인수인계 요약: 방금 저장된 비민감 기억 + 이번 대화 일시 조건(소득 등 비저장) 반영
+        if offer:
+            offer.context_items = _build_handoff_items(state.memory_notes, masked.text)
 
         # 자연어 송금·저축·환전 등 실행 요청인데 LLM이 tool_call을 누락한 경우 안전하게 보강
         if (turn.tool_call is None and situation == "chat" and not offer
