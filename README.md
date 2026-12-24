@@ -20,6 +20,7 @@
 [빠른 실행](#-quick-start) ·
 [아키텍처](docs/03-architecture.md) ·
 [의사결정 기록 (ADR)](docs/decisions/ADR-001.md) ·
+[평가셋 · 비교 하니스](evaluation/results/latest_offline.md) ·
 [검증·개선 사례](docs/08-validation.md) ·
 [구현 범위·한계](docs/09-limitations.md)
 
@@ -84,7 +85,7 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 | 금융 지식 카드 | **17장** (`credit` 4 · `spending` 4 · `asset` 4 · `security` 4 · `daily_money` 1) |
 | Pre-fill 도구 | **10종** (`quick_transfer`, `money_request`, `moim_account`, `emergency_box_save`, `balance_fill`, `set_goal`, `oneshot_limit_check`, `jeonse_loan_apply`, `deposit_collateral_loan`, `fx_exchange`) |
 | 발표 당시 기준선 (`0963f2d`) | 자동화 테스트 **145건 통과** · 라이브 레드팀 **23개 시나리오 수행** |
-| 최신 브랜치 실측 (`aa6b326`) | 오프라인 pytest **`186 passed, 1 warning`** (17개 파일) · 코드 커버리지 **`91%`** (`3,693 stmts`) |
+| 최신 브랜치 실측 (`feat/p2-eval-sim-ux`) | 오프라인 pytest **`194 passed, 1 warning`** (21개 파일) · 코드 커버리지 **`91%`** (`3,805 stmts`) · 합성 평가셋 **`12 / 12 PASS`** (5건 사람 평가 병행) |
 
 *코드 커버리지는 AI 답변 정확도·사용자 만족도와 별개 지표입니다. macOS·Linux 실기기 런처 기동과 실 API 키 온라인 점검은 추가 검증이 필요합니다.*
 
@@ -100,6 +101,9 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 - **보이는 기억 노트 & 소득 비저장:** PII 방화벽·상한 저장(12~20)·개별 삭제 지원, 소득·연봉·부채는 장기 저장 차단 (`c4ad3f4`)
 - **적금 해지 방어 비교표:** 세븐적금 중도해지 vs 예적금담보대출 수치를 결정론적 코드 계산식으로 산출하고 LLM은 설명만 담당 (`c4ad3f4`)
 - **L4 다크패턴 차단 6종 & 부정 발화 가드:** `confirmshaming`, `fake_urgency`, `parasocial`, `loss_aversion`, `sneak_bundle`, `gamified_financial_push` 결정론 차단 (`136acc3`)
+- **금융 의사결정 시뮬레이터 (`/simulator`):** 월세 vs 전세(9개 변수)·적금 해지 vs 예담대(기준표 vs 사용자 변경 가정값 구분, 비권유 고지) 결정론 계산 UI (`fc8c23b`)
+- **평가셋 & 공정 비교 하니스 (`evaluation/`):** 10개 영역 합성 12개 시나리오 자동 러너(`ffc931a`) + 동일 LLM·지식·분류·도구 조건의 통합형(Mode A) vs 전문형(Mode B) 비교 환경(`9728afb`, 사용자 실험 미수행)
+- **여정 보드 시연 상태 구분:** 확인 완료·추가 필요·다음 단계·`시연 상태(실제 은행 심사 미연동)` 배지 표시 (`ba7cf9f`)
 
 | 시연 시나리오 | 흐름 |
 |---|---|
@@ -175,11 +179,12 @@ iM_Your_Mate/
 ├── scripts/bootstrap.py                               # 공통 환경 점검·.venv·포트 탐색·브라우저 오픈
 ├── .github/workflows/test.yml                         # 오프라인 pytest + 커버리지 CI (Python 3.10·3.12)
 ├── docs/                                              # 기술 문서 01~09 & decisions/ADR-001~008
+├── evaluation/                                        # 합성 평가셋 12건 · Mode A/B 비교 하니스 · 실행 결과
 ├── CHANGELOG.md · CONTRIBUTING.md · README.md
 ├── backend/
-│   ├── app/                                           # main, setup, config, gateway, orchestration, llm, knowledge, memory, prefill, products, triggers, guardrail, shop, journeys
-│   └── tests/                                         # 오프라인 테스트 17개 파일 (186건 통과)
+│   ├── app/                                           # main, setup, simulator, config, gateway, orchestration, llm, knowledge, memory, prefill, products, triggers, guardrail, shop, journeys
+│   └── tests/                                         # 오프라인 테스트 21개 파일 (194건 통과)
 └── frontend/
-    ├── index.html, app.js, styles.css, setup.html, manifest.webmanifest
+    ├── index.html, app.js, styles.css, setup.html, simulator.html, manifest.webmanifest
     └── assets/                                        # 아바타·스티커·코스튬·마스코트·아이콘
 ```

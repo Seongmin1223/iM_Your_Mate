@@ -1686,6 +1686,18 @@ function renderJourneys(journeys) {
 
     const stepper = buildStepperNodes(j, (idx) => openJourneySheet(j, idx));
 
+    const summary = el("div", "j-summary");
+    if (j.status_badge) summary.appendChild(el("div", "j-sim-badge", j.status_badge));
+    if (j.confirmed_steps?.length) {
+      summary.appendChild(el("div", "j-sum-row", `✓ 확인 완료: ${j.confirmed_steps.join(" · ")}`));
+    }
+    if (!j.is_done && j.missing_inputs?.length) {
+      summary.appendChild(el("div", "j-sum-row", `• 추가로 필요: ${j.missing_inputs.join(" · ")}`));
+    }
+    if (!j.is_done && j.next_step) {
+      summary.appendChild(el("div", "j-sum-row", `→ 다음 단계: ${j.next_step}`));
+    }
+
     const foot = el("div", "j-card-foot");
     foot.appendChild(el("span", "j-tap-hint", "동그라미를 누르면 상세 팝업이 열려요"));
     const footBtns = el("div", "j-head-right");
@@ -1703,7 +1715,7 @@ function renderJourneys(journeys) {
     }
     foot.appendChild(footBtns);
 
-    card.append(head, status, stepper, foot);
+    card.append(head, status, stepper, summary, foot);
     box.appendChild(card);
   });
 }

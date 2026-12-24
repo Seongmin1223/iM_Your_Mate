@@ -2,7 +2,15 @@
 
 `iM your mate`의 **발표 당시 기준선**, **`origin/main` 후속 반영분**, **`feat/public-portfolio-upgrade` 고도화분**을 구분해 기록합니다.
 
-## [feat/public-portfolio-upgrade] — 2026-12-23 ~ 2026-12-24 (진행 중)
+## [feat/p2-eval-sim-ux] — 2026-12-24
+
+### Added
+- **합성 평가 데이터셋 (`ffc931a`)**: `evaluation/datasets/scenarios.yaml`(10개 영역 12건), `evaluation/run_eval.py` (`12/12 PASS`, 5건 사람 평가 분리), `evaluation/results/latest_offline.{json,md}`.
+- **공정 비교 실험 하니스 (`9728afb`)**: `ChatRequest.experiment_mode`(`specialist` | `unified`), `evaluation/compare_modes.py`, UX 설문 템플릿(`user_study_pending`).
+- **금융 의사결정 시뮬레이터 (`fc8c23b`)**: `products/calc.py`(`rent_vs_jeonse`, `savings_custom`), `backend/app/simulator.py`, `/simulator` 인터랙티브 UI.
+- **여정 보드 고도화 (`ba7cf9f`)**: `status_scope="prototype_simulation"`, `confirmed_steps`·`missing_inputs`·`next_step` 응답 확장 및 UI 카드 표시, 소득 비저장 문구 정정, `/simulator` 링크.
+
+## [feat/public-portfolio-upgrade] — 2026-12-23 ~ 2026-12-24 (PR #2)
 
 ### Added
 - **원클릭 OS 실행 진입점** (`4f4919d`): `START_WINDOWS.bat`(ASCII+CRLF), `START_MAC.command`, `start.sh`(LF+`+x`), `.gitattributes`, `scripts/bootstrap.py`, `backend/tests/test_bootstrap.py`.

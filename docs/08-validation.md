@@ -5,9 +5,10 @@
 | 구분 | 범위 | 결과 | 비고 |
 |---|---|---|---|
 | 발표 당시 프로토타입 (`0963f2d`) | 자동화 테스트 / 라이브 레드팀 | **145건 통과** / **23개 시나리오 수행** | 당시 커밋 기준 수치 보존 |
-| 최신 `feat/public-portfolio-upgrade` (`aa6b326`) | 오프라인 pytest (17개 테스트 파일) | **`186 passed, 1 warning`** | `LLM_PROVIDER=demo`, 외부 유료 API 제외 |
-| 코드 커버리지 (최신 로컬 실측) | `backend/app/` (`3,693 stmts`) | **`91%`** (`340 miss`) | AI 답변 정확도·만족도와 별개 지표 |
-| GitHub Actions CI (`aa6b326`) | `ubuntu-latest` Python `3.10` · `3.12` | 런 `51510807261` **양쪽 통과** (32s / 27s) | 이전 `a8aece5` 런 `51510579624`도 양쪽 통과 |
+| 최신 `feat/p2-eval-sim-ux` (`ba7cf9f`) | 오프라인 pytest (21개 테스트 파일) | **`194 passed, 1 warning`** | `LLM_PROVIDER=demo`, 외부 유료 API 제외 |
+| 합성 평가 데이터셋 (`evaluation/`) | 10개 영역 12개 시나리오 (`run_eval.py`) | **`12 / 12 PASS`** (5건 사람 평가 병행) | 자동 통과는 금융 전문성 보장 아님 |
+| 코드 커버리지 (최신 로컬 실측) | `backend/app/` (`3,805 stmts`) | **`91%`** (`342 miss`) | AI 답변 정확도·만족도와 별개 지표 |
+| GitHub Actions CI (`ba7cf9f`) | `ubuntu-latest` Python `3.10` · `3.12` | 런 `51514690995` **양쪽 통과** (28s / 29s) | P0·P1 PR #2(`2e717de`) 런 `51511113132`·`51513850472`도 통과 |
 
 *미실측: 실제 사용자 대상 상담 품질·사용성 평가, macOS/Linux 실기기 런처 기동, 실 API 키 온라인 `/api/setup/test`.*
 
