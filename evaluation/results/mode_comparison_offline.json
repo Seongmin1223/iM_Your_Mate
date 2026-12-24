@@ -1,0 +1,68 @@
+{
+  "status": "harness_ready_user_study_pending",
+  "engine": "demo",
+  "fairness_note": "Mode A(unified)와 Mode B(specialist)는 동일 LLM·지식팩·Pre-fill·분류 조건을 공유합니다.",
+  "ux_survey_items": [
+    "상담 단계 이해도 (1~5)",
+    "전문성 인식 (1~5)",
+    "신뢰도 (1~5)",
+    "업무 전환 피로도 (1~5)",
+    "정보 재입력 횟수 (실측)",
+    "상담 완료 여부 (Y/N)",
+    "재사용 의향 (1~5)"
+  ],
+  "rows": [
+    {
+      "flow_id": "FLOW-JEONSE",
+      "mode": "unified",
+      "user_turns": 3,
+      "offers": 0,
+      "switches": 0,
+      "total_latency_ms": 59,
+      "total_llm_calls": 0,
+      "input_tokens": null,
+      "output_tokens": null,
+      "knowledge_turns": 3,
+      "prefill_turns": 1
+    },
+    {
+      "flow_id": "FLOW-JEONSE",
+      "mode": "specialist",
+      "user_turns": 3,
+      "offers": 3,
+      "switches": 3,
+      "total_latency_ms": 1,
+      "total_llm_calls": 0,
+      "input_tokens": null,
+      "output_tokens": null,
+      "knowledge_turns": 3,
+      "prefill_turns": 2
+    },
+    {
+      "flow_id": "FLOW-SAVINGS",
+      "mode": "unified",
+      "user_turns": 2,
+      "offers": 0,
+      "switches": 0,
+      "total_latency_ms": 0,
+      "total_llm_calls": 0,
+      "input_tokens": null,
+      "output_tokens": null,
+      "knowledge_turns": 2,
+      "prefill_turns": 1
+    },
+    {
+      "flow_id": "FLOW-SAVINGS",
+      "mode": "specialist",
+      "user_turns": 2,
+      "offers": 1,
+      "switches": 1,
+      "total_latency_ms": 1,
+      "total_llm_calls": 0,
+      "input_tokens": null,
+      "output_tokens": null,
+      "knowledge_turns": 2,
+      "prefill_turns": 2
+    }
+  ]
+}

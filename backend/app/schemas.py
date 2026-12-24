@@ -198,6 +198,8 @@ class ChatRequest(BaseModel):
     handoff_context: list[str] | None = None
     # 개발자 모드: true 일 때만 구조화된 AI 처리 과정(trace)을 반환한다
     debug: bool = False
+    # 실험 비교 모드: specialist(Mode B 기본) | unified(Mode A: 동일 LLM·지식·도구로 역할 전환 없이 처리)
+    experiment_mode: Literal["specialist", "unified"] = "specialist"
 
     @model_validator(mode="after")
     def _need_something(self) -> "ChatRequest":

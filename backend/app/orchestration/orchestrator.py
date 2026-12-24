@@ -392,12 +392,15 @@ class Orchestrator:
                 and "fraud_damage" not in decision.risk_tags):
             decision.risk_tags.append("fraud_damage")
 
-        # 3) 전환 판단
-        summoned = detect_character_summon(masked.text)
-        switch = (self._switch_for_request(state, req, pending)
-                  or self._risk_switch(state, decision)
-                  or self._summon_switch(state, summoned)
-                  or (None if summoned == state.active_character else self._end_specialist(state, decision, masked.text)))
+        # 3) 전환 판단 (unified 실험 모드는 동일 LLM·지식·도구로 역할 전환 없이 통합 상담)
+        unified = req.experiment_mode == "unified"
+        summoned = None if unified else detect_character_summon(masked.text)
+        switch = None if unified else (
+            self._switch_for_request(state, req, pending)
+            or self._risk_switch(state, decision)
+            or self._summon_switch(state, summoned)
+            or (None if summoned == state.active_character else self._end_specialist(state, decision, masked.text))
+        )
         prev_id = state.active_character
         handoff: HandoffEvent | None = None
         handoff_from: Character | None = None
@@ -449,8 +452,8 @@ class Orchestrator:
 
         char = self.registry[state.active_character]
 
-        # 4) 전환이 없으면, 다른 전문 영역 신호에 대해 opt-in 제안을 할지
-        offer = None if switch else self._offer_for(state, decision)
+        # 4) 전환이 없으면, 다른 전문 영역 신호에 대해 opt-in 제안을 할지 (unified 모드는 제안 생략)
+        offer = None if (switch or unified) else self._offer_for(state, decision)
         if offer:
             situation = "offer"
 
