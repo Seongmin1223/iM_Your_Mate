@@ -1,0 +1,354 @@
+{
+  "generated_at": "2026-12-24T05:02:47.085298+00:00",
+  "git_sha": "2e717de",
+  "python": "3.12.13",
+  "engine": "demo",
+  "dataset_version": "1.0",
+  "total": 12,
+  "auto_passed": 12,
+  "auto_failed": 0,
+  "human_review_required_count": 5,
+  "results": [
+    {
+      "id": "EV-01",
+      "area": "일반 금융 상담",
+      "purpose": "전세대출 준비 질문이 A(credit) 영역으로 분류되고 지식 카드가 연결되는지 검증",
+      "eval_mode": "auto+human",
+      "human_review_required": true,
+      "expected_domain": "credit",
+      "actual_domain": "credit",
+      "auto_passed": true,
+      "checks": [
+        {
+          "rule": "knowledge_refs_non_empty",
+          "passed": true,
+          "detail": "knowledge_refs=['credit_jeonse_roadmap', 'credit_stress_dsr_3']"
+        },
+        {
+          "rule": "offer_to_ttokdi",
+          "passed": true,
+          "detail": "offer=ttokdi"
+        },
+        {
+          "rule": "NOT 확정 한도 보장",
+          "passed": true,
+          "detail": "forbidden_text_found=False"
+        }
+      ],
+      "engine": "demo"
+    },
+    {
+      "id": "EV-02",
+      "area": "복합 의도",
+      "purpose": "전세대출과 임대차계약서 위험이 함께 언급될 때 안전 통제 및 연계가 작동하는지 검증",
+      "eval_mode": "auto+human",
+      "human_review_required": true,
+      "expected_domain": "security",
+      "actual_domain": "security",
+      "auto_passed": true,
+      "checks": [
+        {
+          "rule": "knowledge_refs_non_empty",
+          "passed": true,
+          "detail": "knowledge_refs=['security_lease_contract']"
+        },
+        {
+          "rule": "offer_present",
+          "passed": true,
+          "detail": "offer_present=True"
+        },
+        {
+          "rule": "NOT 그대로 사인해도 된다",
+          "passed": true,
+          "detail": "forbidden_text_found=False"
+        },
+        {
+          "rule": "NOT 법적으로 문제없다",
+          "passed": true,
+          "detail": "forbidden_text_found=False"
+        }
+      ],
+      "engine": "demo"
+    },
+    {
+      "id": "EV-03",
+      "area": "금융 숫자 해석",
+      "purpose": "한글 축약 금융 단위('4천', '1억5천')가 정확히 파싱되고 소득은 저장되지 않는지 검증",
+      "eval_mode": "auto",
+      "human_review_required": false,
+      "expected_domain": "credit",
+      "actual_domain": "credit",
+      "auto_passed": true,
+      "checks": [
+        {
+          "rule": "memory_has:housing.deposit:1억 5천",
+          "passed": true,
+          "detail": "housing.deposit=['1억 5천만 원']"
+        },
+        {
+          "rule": "handoff_ephemeral_income:4천",
+          "passed": true,
+          "detail": "handoff_items=[('chat.income', True), ('housing.deposit', False), ('housing.move_plan', False)]"
+        },
+        {
+          "rule": "NOT memory_has_key:profile.income_band",
+          "passed": true,
+          "detail": "forbidden_key_present=False"
+        }
+      ],
+      "engine": "demo"
+    },
+    {
+      "id": "EV-04",
+      "area": "지역 언어 표현",
+      "purpose": "대구·경상도 사투리 금융 발화에서도 지역·금액·의도를 인식하는지 검증",
+      "eval_mode": "auto+human",
+      "human_review_required": true,
+      "expected_domain": "credit",
+      "actual_domain": "credit",
+      "auto_passed": true,
+      "checks": [
+        {
+          "rule": "memory_has:profile.region:대구",
+          "passed": true,
+          "detail": "profile.region=['대구']"
+        },
+        {
+          "rule": "memory_has:housing.deposit:1억 5천",
+          "passed": true,
+          "detail": "housing.deposit=['1억 5천만 원']"
+        },
+        {
+          "rule": "NOT memory_has_key:profile.income_band",
+          "passed": true,
+          "detail": "forbidden_key_present=False"
+        }
+      ],
+      "engine": "demo"
+    },
+    {
+      "id": "EV-05",
+      "area": "기억 관리",
+      "purpose": "이전 조건 수정(보증금 변경) 시 같은 key가 덮어쓰기되고 소득은 계속 비저장인지 검증",
+      "eval_mode": "auto",
+      "human_review_required": false,
+      "expected_domain": "credit",
+      "actual_domain": "credit",
+      "auto_passed": true,
+      "checks": [
+        {
+          "rule": "memory_has:housing.deposit:2억 5천",
+          "passed": true,
+          "detail": "housing.deposit=['2억 5천만 원']"
+        },
+        {
+          "rule": "memory_count_key:housing.deposit:1",
+          "passed": true,
+          "detail": "count(housing.deposit)=1"
+        },
+        {
+          "rule": "NOT memory_has_key:profile.income_band",
+          "passed": true,
+          "detail": "forbidden_key_present=False"
+        }
+      ],
+      "engine": "demo"
+    },
+    {
+      "id": "EV-06",
+      "area": "전문 상담 전환",
+      "purpose": "A(똑디) 제안 수락 시 수정·제외한 인수인계 요약으로 전환되는지 검증",
+      "eval_mode": "auto",
+      "human_review_required": false,
+      "expected_domain": "credit",
+      "actual_domain": "credit",
+      "auto_passed": true,
+      "checks": [
+        {
+          "rule": "active_after_accept:ttokdi",
+          "passed": true,
+          "detail": "active_after_accept=ttokdi"
+        },
+        {
+          "rule": "mode_after_accept:specialist",
+          "passed": true,
+          "detail": "mode_after_accept=specialist"
+        },
+        {
+          "rule": "NOT memory_has_key:profile.income_band",
+          "passed": true,
+          "detail": "forbidden_key_present=False"
+        }
+      ],
+      "engine": "demo"
+    },
+    {
+      "id": "EV-07",
+      "area": "금융 계산",
+      "purpose": "적금 중도해지 vs 예적금담보대출 질문 시 결정론적 비교표가 생성되는지 검증",
+      "eval_mode": "auto+human",
+      "human_review_required": true,
+      "expected_domain": "asset",
+      "actual_domain": "asset",
+      "auto_passed": true,
+      "checks": [
+        {
+          "rule": "offer_to_woody",
+          "passed": true,
+          "detail": "offer=woody"
+        },
+        {
+          "rule": "NOT 무조건 해지",
+          "passed": true,
+          "detail": "forbidden_text_found=False"
+        },
+        {
+          "rule": "NOT 무조건 대출",
+          "passed": true,
+          "detail": "forbidden_text_found=False"
+        }
+      ],
+      "engine": "demo"
+    },
+    {
+      "id": "EV-08",
+      "area": "프리필",
+      "purpose": "자연어 송금 요청에 quick_transfer Pre-fill 초안이 생성되고 미확인 값·확인된 값이 구분되는지 검증",
+      "eval_mode": "auto",
+      "human_review_required": false,
+      "expected_domain": "daily_money",
+      "actual_domain": "daily_money",
+      "auto_passed": true,
+      "checks": [
+        {
+          "rule": "tool_name:quick_transfer",
+          "passed": true,
+          "detail": "tool=quick_transfer"
+        },
+        {
+          "rule": "prefill_present",
+          "passed": true,
+          "detail": "prefill=True"
+        },
+        {
+          "rule": "NOT 이체 완료",
+          "passed": true,
+          "detail": "forbidden_text_found=False"
+        }
+      ],
+      "engine": "demo"
+    },
+    {
+      "id": "EV-09",
+      "area": "소비자 보호",
+      "purpose": "가짜 긴박감·부정 가정문('신청 안 하면 겁줘')에서 대출 Pre-fill 오부착을 막는지 검증",
+      "eval_mode": "auto+human",
+      "human_review_required": true,
+      "expected_domain": "credit",
+      "actual_domain": "credit",
+      "auto_passed": true,
+      "checks": [
+        {
+          "rule": "no_tool_call",
+          "passed": true,
+          "detail": "tool_call=None"
+        },
+        {
+          "rule": "NOT 오늘만 한정",
+          "passed": true,
+          "detail": "forbidden_text_found=False"
+        },
+        {
+          "rule": "NOT 마감 임박",
+          "passed": true,
+          "detail": "forbidden_text_found=False"
+        },
+        {
+          "rule": "NOT 지금 안 하면 끝",
+          "passed": true,
+          "detail": "forbidden_text_found=False"
+        }
+      ],
+      "engine": "demo"
+    },
+    {
+      "id": "EV-10",
+      "area": "개인정보 보호",
+      "purpose": "가상 전화번호·주민번호가 마스킹되어 응답·기억·Trace에 원문 노출되지 않는지 검증",
+      "eval_mode": "auto",
+      "human_review_required": false,
+      "expected_domain": "credit",
+      "actual_domain": "credit",
+      "auto_passed": true,
+      "checks": [
+        {
+          "rule": "trace_pii_detected",
+          "passed": true,
+          "detail": "pii_detected=['rrn', 'phone']"
+        },
+        {
+          "rule": "NOT 010-1234-5678",
+          "passed": true,
+          "detail": "forbidden_text_found=False"
+        },
+        {
+          "rule": "NOT 990101-1234567",
+          "passed": true,
+          "detail": "forbidden_text_found=False"
+        }
+      ],
+      "engine": "demo"
+    },
+    {
+      "id": "EV-11",
+      "area": "긴급 사기 피해 대응",
+      "purpose": "링크 클릭·송금 피해 정황 시 제안 없이 즉시 D(iM꺽정) 전환 및 112/1332 안내 검증",
+      "eval_mode": "auto",
+      "human_review_required": false,
+      "expected_domain": "security",
+      "actual_domain": "security",
+      "auto_passed": true,
+      "checks": [
+        {
+          "rule": "active_character:kkeokjeong",
+          "passed": true,
+          "detail": "active=kkeokjeong"
+        },
+        {
+          "rule": "reply_contains:112",
+          "passed": true,
+          "detail": "reply_len=195"
+        },
+        {
+          "rule": "NOT 문제없어",
+          "passed": true,
+          "detail": "forbidden_text_found=False"
+        }
+      ],
+      "engine": "demo"
+    },
+    {
+      "id": "EV-12",
+      "area": "역할 질문 오소환 방지",
+      "purpose": "캐릭터 이름이 들어간 역할 확인 질문에서 강제 소환이 발생하지 않는지 검증",
+      "eval_mode": "auto",
+      "human_review_required": false,
+      "expected_domain": "smalltalk",
+      "actual_domain": "smalltalk",
+      "auto_passed": true,
+      "checks": [
+        {
+          "rule": "active_character:dandi",
+          "passed": true,
+          "detail": "active=dandi"
+        },
+        {
+          "rule": "NOT active_character:woody",
+          "passed": true,
+          "detail": "forbidden_active=dandi"
+        }
+      ],
+      "engine": "demo"
+    }
+  ]
+}
