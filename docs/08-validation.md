@@ -5,7 +5,7 @@
 | 구분 | 범위 | 결과 | 비고 |
 |---|---|---|---|
 | 발표 당시 프로토타입 (`0963f2d`) | 자동화 테스트 / 라이브 레드팀 | **145건 통과** / **23개 시나리오 수행** | 당시 커밋 기준 수치 보존 |
-| 최신 `feat/public-portfolio-upgrade` (`aa6b326`) | 오프라인 pytest (16개 테스트 파일) | **`186 passed, 1 warning`** | `LLM_PROVIDER=demo`, 외부 유료 API 제외 |
+| 최신 `feat/public-portfolio-upgrade` (`aa6b326`) | 오프라인 pytest (17개 테스트 파일) | **`186 passed, 1 warning`** | `LLM_PROVIDER=demo`, 외부 유료 API 제외 |
 | 코드 커버리지 (최신 로컬 실측) | `backend/app/` (`3,693 stmts`) | **`91%`** (`340 miss`) | AI 답변 정확도·만족도와 별개 지표 |
 | GitHub Actions CI (`aa6b326`) | `ubuntu-latest` Python `3.10` · `3.12` | 런 `51510807261` **양쪽 통과** (32s / 27s) | 이전 `a8aece5` 런 `51510579624`도 양쪽 통과 |
 
