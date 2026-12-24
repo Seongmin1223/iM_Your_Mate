@@ -31,6 +31,10 @@ class KnowledgeCard:
     handoff_note: str
     facts: tuple[str, ...]
     caution: str
+    source_name: str = ""
+    source_url: str = ""
+    review_status: str = "internal_draft"
+    applicable_conditions: tuple[str, ...] = ()
 
 
 @lru_cache(maxsize=1)
@@ -57,6 +61,10 @@ def load_cards() -> tuple[KnowledgeCard, ...]:
                     handoff_note=str(item.get("handoff_note", "")),
                     facts=tuple(item.get("facts", [])),
                     caution=item.get("caution", ""),
+                    source_name=str(item.get("source_name", "")),
+                    source_url=str(item.get("source_url", "")),
+                    review_status=str(item.get("review_status", "internal_draft")),
+                    applicable_conditions=tuple(str(x) for x in item.get("applicable_conditions", [])),
                 )
             )
     # 카드 간 연계 링크 무결성 검증 (끊긴 참조 조기 차단)

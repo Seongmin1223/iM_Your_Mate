@@ -246,6 +246,19 @@ class TraceKnowledgeItem(BaseModel):
     domain: str
 
 
+class KnowledgeSource(BaseModel):
+    """답변에 참고된 금융 지식 카드 메타데이터 (미확인 링크는 빈 값 유지)."""
+    id: str
+    title: str
+    as_of: str = ""
+    source_name: str = ""
+    source_url: str = ""
+    review_status: str = "internal_draft"
+    applicable_conditions: list[str] = Field(default_factory=list)
+    caution: str = ""
+    memory_inputs: list[str] = Field(default_factory=list)
+
+
 class ProcessingTrace(BaseModel):
     """개발자 모드(debug=true) 전용 처리 과정 요약. 원문 PII·API 키·시스템 프롬프트 미포함."""
     masked_input: str = ""
@@ -287,6 +300,7 @@ class ChatResponse(BaseModel):
     # 이번 턴에 기억 노트에 신규/갱신 저장된 추상화 항목 및 참조한 금융 지식 카드 id
     memory_saved: list[MemoryNote] = Field(default_factory=list)
     knowledge_refs: list[str] = Field(default_factory=list)
+    knowledge_sources: list[KnowledgeSource] = Field(default_factory=list)
     comparison: Comparison | None = None
     chemi_stage: str = ""
     newly_unlocked: list[str] = Field(default_factory=list)

@@ -339,7 +339,7 @@
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || "초기화에 실패했습니다.");
-        localStorage.removeItem("im_mate_session");
+        localStorage.removeItem("iMYourMate.session");
         state.providers = data.providers || {};
         state.selected = "demo";
         updatePill(data);

@@ -642,6 +642,9 @@ function renderTurn(r) {
   }
   const col = mateMessage(r.active_character, t.action_narration, t.reply_bubbles, sticker);
   if (r.comparison) col.appendChild(comparisonCard(r.comparison, t.reply_bubbles));
+  if (r.knowledge_sources?.length || r.comparison?.basis) {
+    col.appendChild(sourcePanel(r.knowledge_sources || [], r.comparison?.basis || ""));
+  }
   if (t.tool_call) col.appendChild(toolCard(t.tool_call));
   if (t.handoff_cta && t.handoff_cta !== "none") col.appendChild(ctaCard(t.handoff_cta));
   if (r.offer) col.appendChild(offerCard(r.offer));
@@ -674,6 +677,53 @@ function renderTurn(r) {
   }
   if (!r.offer) t.suggested_replies.forEach((s) => chips.push({ label: s, payload: { message: s } }));
   setChips(chips);
+}
+
+function sourcePanel(sources, calcBasis) {
+  const det = el("details", "source-panel");
+  const label = sources.length
+    ? `어떤 정보를 참고했나요? (${sources.length})`
+    : "계산 기준 확인";
+  det.appendChild(el("summary", "", label));
+  const body = el("div", "source-body");
+  body.appendChild(el("p", "source-note", "아래는 답변 생성에 참고된 지식 카드예요. 자료가 연결되어 있어도 답변 전체가 공식 검증됐음을 보장하지는 않아요."));
+  sources.forEach((s) => {
+    const item = el("div", "source-item");
+    const head = el("div", "source-head");
+    head.appendChild(el("b", "", s.title));
+    if (s.as_of) head.appendChild(el("span", "source-tag", s.as_of));
+    item.appendChild(head);
+    const meta = [];
+    if (s.review_status === "internal_draft") meta.push("프로젝트 정리 기준 (공식 약관 최종 확인 필요)");
+    else if (s.review_status) meta.push(s.review_status);
+    if (s.source_name) meta.push(`출처: ${s.source_name}`);
+    if (meta.length) item.appendChild(el("div", "source-meta", meta.join(" · ")));
+    if (s.memory_inputs?.length) {
+      item.appendChild(el("div", "source-meta", `반영된 기억 조건: ${s.memory_inputs.join(", ")}`));
+    }
+    if (s.applicable_conditions?.length) {
+      item.appendChild(el("div", "source-meta", `적용 조건: ${s.applicable_conditions.join(" / ")}`));
+    }
+    if (s.caution) item.appendChild(el("div", "source-caution", `주의: ${s.caution}`));
+    if (s.source_url && /^https:\/\//.test(s.source_url)) {
+      const a = document.createElement("a");
+      a.className = "source-link";
+      a.href = s.source_url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.textContent = "공식 안내 보기 ↗";
+      item.appendChild(a);
+    }
+    body.appendChild(item);
+  });
+  if (calcBasis) {
+    const calc = el("div", "source-item");
+    calc.appendChild(el("b", "", "계산 근거"));
+    calc.appendChild(el("div", "source-meta", calcBasis));
+    body.appendChild(calc);
+  }
+  det.appendChild(body);
+  return det;
 }
 
 function tracePanel(tr) {

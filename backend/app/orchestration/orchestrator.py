@@ -33,8 +33,9 @@ from ..memory.notes import extract_memory_drafts, upsert_memory_note
 from ..prefill.engine import build_prefill, infer_action_tool, refine_tool
 from ..products import compare as products
 from ..schemas import (
-    SPECIALIST_DOMAINS, BridgeLine, ChatRequest, Comparison, Domain, HandoffEvent, HandoffOffer, MateTurn,
-    MemoryNote, MemoryNoteDraft, Notification, ProcessingTrace, RouteDecision, TraceKnowledgeItem,
+    SPECIALIST_DOMAINS, BridgeLine, ChatRequest, Comparison, Domain, HandoffEvent, HandoffOffer,
+    KnowledgeSource, MateTurn, MemoryNote, MemoryNoteDraft, Notification, ProcessingTrace,
+    RouteDecision, TraceKnowledgeItem,
 )
 from ..triggers.engine import TriggerEngine
 from ..session import Message, PendingOffer, SessionState
@@ -61,6 +62,7 @@ class TurnResult:
     notification: Notification | None = None
     memory_saved: list[MemoryNote] = field(default_factory=list)
     knowledge_refs: list[str] = field(default_factory=list)
+    knowledge_sources: list[KnowledgeSource] = field(default_factory=list)
     token_cost: int = 0
     token_label: str = ""
     task_grace: bool = False
@@ -433,6 +435,22 @@ class Orchestrator:
         )
         ctx.knowledge_blocks = format_knowledge_blocks(cards)
         knowledge_refs = [card.id for card in cards]
+        knowledge_sources = [
+            KnowledgeSource(
+                id=card.id,
+                title=card.title,
+                as_of=card.as_of,
+                source_name=card.source_name,
+                source_url=card.source_url,
+                review_status=card.review_status,
+                applicable_conditions=list(card.applicable_conditions),
+                caution=card.caution,
+                memory_inputs=[
+                    n.summary for n in state.memory_notes if n.key in card.memory_keys
+                ],
+            )
+            for card in cards
+        ]
 
         # 시나리오 ② 적금 해지 고민: 숫자는 계산 엔진이 만들고 모델은 그 사실만 말로 옮긴다
         comparison = (products.detect(user_text, char.id)
@@ -594,6 +612,7 @@ class Orchestrator:
             return_to=state.return_stack[-1] if state.return_stack else None,
             route=decision, notes=notes, engine=engine,
             memory_saved=memory_saved, knowledge_refs=knowledge_refs,
+            knowledge_sources=knowledge_sources,
             token_cost=token_cost, token_label=token_label, task_grace=task_grace,
             newly_unlocked=newly_unlocked, comparison=comparison, trace=trace,
         )

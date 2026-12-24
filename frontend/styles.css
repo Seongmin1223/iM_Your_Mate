@@ -900,3 +900,20 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .trace-steps li { border-top: 1px solid #252f3a; padding-top: 5px; display: flex; flex-direction: column; gap: 2px; }
 .trace-steps b { color: #f2f5f8; font-size: 11px; }
 .trace-steps span { color: #b5c2cf; word-break: break-word; }
+
+/* ================= 답변 근거 확인 패널 ================= */
+.source-panel {
+  margin-top: 6px; background: #f8fafb; border: 1px solid var(--line);
+  border-radius: 12px; padding: 7px 10px; font-size: 12px; color: var(--sub);
+}
+.source-panel summary { cursor: pointer; font-weight: 700; color: var(--mint-deep); }
+.source-body { margin-top: 8px; display: grid; gap: 8px; }
+.source-note { margin: 0; font-size: 11.5px; color: var(--muted); line-height: 1.45; }
+.source-item { border-top: 1px solid var(--line); padding-top: 7px; display: grid; gap: 3px; }
+.source-head { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.source-head b { font-size: 12px; color: var(--ink); }
+.source-tag { font-size: 10.5px; font-weight: 700; color: var(--mint-deep); background: var(--mint-soft); padding: 1px 6px; border-radius: 99px; }
+.source-meta { font-size: 11.5px; color: var(--sub); line-height: 1.45; }
+.source-caution { font-size: 11.5px; color: #8a5300; background: #fff7e6; border-radius: 8px; padding: 4px 7px; line-height: 1.4; }
+.source-link { font-size: 11.5px; color: var(--mint-deep); font-weight: 700; text-decoration: none; }
+.source-link:hover { text-decoration: underline; }

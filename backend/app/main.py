@@ -147,6 +147,7 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
             engine=r.engine,
             notification=r.notification,
             memory_saved=r.memory_saved, knowledge_refs=r.knowledge_refs,
+            knowledge_sources=r.knowledge_sources,
             comparison=r.comparison,
             chemi_stage=stage_label,
             newly_unlocked=r.newly_unlocked,
