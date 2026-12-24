@@ -1,0 +1,26 @@
+# 08. 검증 결과 & 문제 해결 사례
+
+## 1. 기준선별 검증 현황 (서로 다른 지표 분리 관리)
+
+| 구분 | 범위 | 결과 | 비고 |
+|---|---|---|---|
+| 발표 당시 프로토타입 (`0963f2d`) | 자동화 테스트 / 라이브 레드팀 | **145건 통과** / **23개 시나리오 수행** | 당시 커밋 기준 수치 보존 |
+| 최신 `feat/public-portfolio-upgrade` (`aa6b326`) | 오프라인 pytest (17개 테스트 파일) | **`186 passed, 1 warning`** | `LLM_PROVIDER=demo`, 외부 유료 API 제외 |
+| 코드 커버리지 (최신 로컬 실측) | `backend/app/` (`3,693 stmts`) | **`91%`** (`340 miss`) | AI 답변 정확도·만족도와 별개 지표 |
+| GitHub Actions CI (`aa6b326`) | `ubuntu-latest` Python `3.10` · `3.12` | 런 `51510807261` **양쪽 통과** (32s / 27s) | 이전 `a8aece5` 런 `51510579624`도 양쪽 통과 |
+
+*미실측: 실제 사용자 대상 상담 품질·사용성 평가, macOS/Linux 실기기 런처 기동, 실 API 키 온라인 `/api/setup/test`.*
+
+## 2. 문제 해결 및 개선 사례 (커밋 연결)
+
+| 문제 상황 | 원인 | 개선 방식 | 커밋 |
+|---|---|---|---|
+| `연봉 4천`, `보증금 1억5천` 파싱 오류 | `_INCOME_RE` 숫자 분기 우선순위 및 `_DEPOSIT_RE` 포맷 누락 | `\d\s*천` 분기 선배치 및 `_format_krw_man` 공통 적용 | `0b39b38` → `136acc3` |
+| 다크패턴 거부 인용문 오탐 치환 | 부정 어미 예외 없는 단순 키워드 정규식 | 거부·부정 전방탐색(`(?!...)`) 추가 | `0b39b38` → `136acc3` |
+| 소형 모델 탈옥 시 다크패턴·가챠 권유 | 프롬프트 지시만으로는 결정론적 차단 불가 | L4에 4종 규칙(`parasocial`·`loss_aversion`·`sneak_bundle`·`gamified_financial_push`) 추가 + 부정 가정문 Pre-fill 오부착 차단 | `fb4d172` → `136acc3` |
+| `"그거 우디 담당아니야?"` 오소환 | 캐릭터명 포함 질문이 직접 호출로 분류됨 | 역할 질문 예외 분기 추가 | `82ab025` |
+| `"엄마한테 만원 보내줘"` Pre-fill 누락 / N빵 오매핑 | 자연어 송금·정산 패턴 미포괄 | `infer_action_tool` 보강 및 `money_request`(나에게 송금 요청) 분리 | `3a375b7`, `674ea5b` |
+| 소득·연봉의 장기 기억 저장 우려 | 기존 추출 규칙이 `profile.income_band` 저장 | 저장 차단 방화벽 + `extract_income()` 턴 내 일시 전달 분리 | `c4ad3f4`, `136acc3` |
+| `pytest \| tee` CI 실패 마스킹 위험 | bash 기본값에서 파이프 종료코드가 `tee`(0)로 덮임 | 워크플로에 `set -o pipefail` 추가 | `a8aece5` |
+| `/setup` 초기화 시 세션 키 불일치 | `setup.html`이 `im_mate_session`을 삭제 | 실제 앱 키 `iMYourMate.session`으로 일치 | `6943c25` |
+| Windows `cmd.exe` 한글 배치 파싱 깨짐 | UTF-8 멀티바이트 + 괄호 블록 오프셋 충돌 | `START_WINDOWS.bat`을 순수 ASCII+CRLF+`goto` 평탄화+`PYTHONUTF8=1`로 변경 | `4f4919d` |

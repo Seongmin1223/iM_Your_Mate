@@ -89,7 +89,7 @@ const S = { chars: {}, order: [], session: null, daily: null, active: null, mode
             prefillTool: "", prefillTitle: "", localDrafts: {}, journeys: [],
             quotaLeft: null, quotaLimit: null, lastTokenCost: 0, lastTokenLabel: "", taskGrace: false,
             shop: null, equippedThemeClass: "", equippedCostumeBadge: "", equippedCostumes: {},
-            mascotMode: false, chemiStage: "", lastStickerByChar: {} };
+            mascotMode: false, devMode: false, chemiStage: "", lastStickerByChar: {} };
 const ACTION_LABEL = { proceed: "바로 진행", later: "나중에", stop: "그만 알려줘" };
 const MEMORY_CAT = {
   profile: "기본정보", housing: "주거·고정비", goal: "저축·목표",
@@ -120,6 +120,37 @@ const lookPref = {
   load() { try { return localStorage.getItem(MASCOT_KEY) === "1"; } catch { return false; } },
   store(on) { try { localStorage.setItem(MASCOT_KEY, on ? "1" : "0"); } catch { /* 저장 불가 환경 */ } },
 };
+const DEV_KEY = "iMYourMate.devMode";
+const devPref = {
+  load() { try { return localStorage.getItem(DEV_KEY) === "1"; } catch { return false; } },
+  store(on) { try { localStorage.setItem(DEV_KEY, on ? "1" : "0"); } catch { /* 저장 불가 환경 */ } },
+};
+function syncDevUI() {
+  const toggle = $("#dev-mode-toggle");
+  const badge = $("#dev-badge");
+  if (toggle) toggle.checked = Boolean(S.devMode);
+  if (badge) badge.classList.toggle("hidden", !S.devMode);
+}
+function bindDevMode() {
+  S.devMode = devPref.load();
+  syncDevUI();
+  const toggle = $("#dev-mode-toggle");
+  if (toggle) {
+    toggle.onchange = () => {
+      S.devMode = Boolean(toggle.checked);
+      devPref.store(S.devMode);
+      syncDevUI();
+    };
+  }
+  const badge = $("#dev-badge");
+  if (badge) {
+    badge.onclick = () => {
+      S.devMode = false;
+      devPref.store(false);
+      syncDevUI();
+    };
+  }
+}
 
 // ---------- 시작 ----------
 init();
@@ -142,6 +173,7 @@ async function init() {
   renderLounge("#areas");
   renderLounge("#areas-all");
   bindAppShell();
+  bindDevMode();
 
   document.querySelectorAll(".tab").forEach((t) => (t.onclick = () => showView(t.dataset.view)));
   $("#back-daily").onclick = () => send({ target_character: S.daily }, "일상 대화창으로 돌아갈래");
@@ -494,7 +526,7 @@ async function send(payload, echo) {
   setComposer(false);
   setChips([]);
   if (echo) userBubble(echo);
-  const body = { session_id: S.session, daily_mate: S.daily, message: "", ...payload };
+  const body = { session_id: S.session, daily_mate: S.daily, message: "", debug: Boolean(S.devMode), ...payload };
   try {
     const res = await fetch("/api/chat/stream", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
@@ -610,10 +642,14 @@ function renderTurn(r) {
   }
   const col = mateMessage(r.active_character, t.action_narration, t.reply_bubbles, sticker);
   if (r.comparison) col.appendChild(comparisonCard(r.comparison, t.reply_bubbles));
+  if (r.knowledge_sources?.length || r.comparison?.basis) {
+    col.appendChild(sourcePanel(r.knowledge_sources || [], r.comparison?.basis || ""));
+  }
   if (t.tool_call) col.appendChild(toolCard(t.tool_call));
   if (t.handoff_cta && t.handoff_cta !== "none") col.appendChild(ctaCard(t.handoff_cta));
   if (r.offer) col.appendChild(offerCard(r.offer));
   if (t.subscription_offer) col.appendChild(subscriptionCard(t.subscription_offer));
+  if (S.devMode && r.trace) col.appendChild(tracePanel(r.trace));
   if (t.checklist_add) system(`📝 과업 보드에 추가: ${t.checklist_add}`);
   if (r.newly_unlocked?.length) {
     system(`🎉 호감도 달성 해금: ${r.newly_unlocked.join(" · ")}`);
@@ -641,6 +677,95 @@ function renderTurn(r) {
   }
   if (!r.offer) t.suggested_replies.forEach((s) => chips.push({ label: s, payload: { message: s } }));
   setChips(chips);
+}
+
+function sourcePanel(sources, calcBasis) {
+  const det = el("details", "source-panel");
+  const label = sources.length
+    ? `어떤 정보를 참고했나요? (${sources.length})`
+    : "계산 기준 확인";
+  det.appendChild(el("summary", "", label));
+  const body = el("div", "source-body");
+  body.appendChild(el("p", "source-note", "아래는 답변 생성에 참고된 지식 카드예요. 자료가 연결되어 있어도 답변 전체가 공식 검증됐음을 보장하지는 않아요."));
+  sources.forEach((s) => {
+    const item = el("div", "source-item");
+    const head = el("div", "source-head");
+    head.appendChild(el("b", "", s.title));
+    if (s.as_of) head.appendChild(el("span", "source-tag", s.as_of));
+    item.appendChild(head);
+    const meta = [];
+    if (s.review_status === "internal_draft") meta.push("프로젝트 정리 기준 (공식 약관 최종 확인 필요)");
+    else if (s.review_status) meta.push(s.review_status);
+    if (s.source_name) meta.push(`출처: ${s.source_name}`);
+    if (meta.length) item.appendChild(el("div", "source-meta", meta.join(" · ")));
+    if (s.memory_inputs?.length) {
+      item.appendChild(el("div", "source-meta", `반영된 기억 조건: ${s.memory_inputs.join(", ")}`));
+    }
+    if (s.applicable_conditions?.length) {
+      item.appendChild(el("div", "source-meta", `적용 조건: ${s.applicable_conditions.join(" / ")}`));
+    }
+    if (s.caution) item.appendChild(el("div", "source-caution", `주의: ${s.caution}`));
+    if (s.source_url && /^https:\/\//.test(s.source_url)) {
+      const a = document.createElement("a");
+      a.className = "source-link";
+      a.href = s.source_url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.textContent = "공식 안내 보기 ↗";
+      item.appendChild(a);
+    }
+    body.appendChild(item);
+  });
+  if (calcBasis) {
+    const calc = el("div", "source-item");
+    calc.appendChild(el("b", "", "계산 근거"));
+    calc.appendChild(el("div", "source-meta", calcBasis));
+    body.appendChild(calc);
+  }
+  det.appendChild(body);
+  return det;
+}
+
+function tracePanel(tr) {
+  const det = el("details", "trace-panel");
+  const tokIn = tr.input_tokens == null ? "측정 불가" : String(tr.input_tokens);
+  const tokOut = tr.output_tokens == null ? "측정 불가" : String(tr.output_tokens);
+  const sum = el("summary", "", `AI Processing Trace · ${tr.route.domain} · ${tr.latency_ms}ms`);
+  det.appendChild(sum);
+  const list = el("ol", "trace-steps");
+  const add = (num, title, lines) => {
+    const li = el("li");
+    li.appendChild(el("b", "", `${num} ${title}`));
+    lines.filter(Boolean).forEach((ln) => li.appendChild(el("span", "", ln)));
+    list.appendChild(li);
+  };
+  add("01", "입력 처리", [
+    `마스킹 결과: ${tr.masked_input || "(없음)"}`,
+    `감지 PII 유형: ${tr.pii_detected?.length ? tr.pii_detected.join(", ") : "없음"}`,
+  ]);
+  add("02", "의도 분류", [
+    `${tr.route.domain} (신뢰도 ${Number(tr.route.confidence).toFixed(2)}, ${tr.route.source})`,
+    tr.route.risk_tags?.length ? `위험 태그: ${tr.route.risk_tags.join(", ")}` : "",
+  ]);
+  const fromName = S.chars[tr.from_character]?.name || tr.from_character;
+  const toName = S.chars[tr.to_character]?.name || tr.to_character;
+  const roleLine = tr.from_character !== tr.to_character
+    ? `${fromName} → ${toName} (${tr.switch_reason || tr.mode})`
+    : `${toName} 유지 (${tr.mode} · ${tr.situation})`;
+  add("03", "전문 역할 배정", [roleLine]);
+  add("04", "금융 지식 검색", tr.knowledge_cards?.length
+    ? tr.knowledge_cards.map((k) => `${k.id} · ${k.title}`)
+    : ["참조한 지식 카드 없음"]);
+  add("05", "응답 검수 (L4)", tr.guardrail_notes?.length
+    ? tr.guardrail_notes
+    : ["교정·차단 사항 없음"]);
+  add("06", "실행 결과", [
+    `엔진: ${tr.engine} · 모델 호출: ${tr.llm_calls}회`,
+    `토큰(입력/출력): ${tokIn} / ${tokOut}`,
+    `응답 소요시간: ${tr.latency_ms}ms`,
+  ]);
+  det.appendChild(list);
+  return det;
 }
 
 function mateMessage(charId, narration, bubbles, stickerId) {
@@ -696,11 +821,74 @@ function removeTyping() { $("#typing")?.remove(); }
 function offerCard(o) {
   const card = el("div", `card${o.urgent ? " urgent" : ""}`);
   card.appendChild(el("div", "tag", `${o.urgent ? "⚠ 잠깐! " : ""}전문 ${o.area} · ${o.area_name}`));
+  if (o.reason) card.appendChild(el("div", "offer-reason", o.reason));
+
+  const items = Array.isArray(o.context_items) ? o.context_items : [];
+  const editors = [];
+  let editOpen = false;
+  let editBox = null;
+  let summaryList = null;
+
+  if (items.length) {
+    const wrap = el("div", "handoff-box");
+    wrap.appendChild(el("div", "handoff-head", "현재까지 확인한 상담 내용"));
+    summaryList = el("ul", "handoff-list");
+    items.forEach((it) => {
+      const li = el("li");
+      const line = `${it.label}: ${it.value}`;
+      li.appendChild(el("span", "handoff-txt", line));
+      li.appendChild(el("em", `handoff-src${it.ephemeral ? " eph" : ""}`, it.ephemeral ? "이번 대화 · 저장 안 함" : "기억 노트"));
+      summaryList.appendChild(li);
+      editors.push({ label: it.label, value: it.value, keep: true });
+    });
+    wrap.appendChild(summaryList);
+
+    editBox = el("div", "handoff-edit hidden");
+    editors.forEach((st, idx) => {
+      const row = el("div", "handoff-edit-row");
+      const chk = document.createElement("input");
+      chk.type = "checkbox";
+      chk.checked = true;
+      chk.ariaLabel = `${st.label} 포함`;
+      const inp = document.createElement("input");
+      inp.type = "text";
+      inp.value = st.value;
+      inp.maxLength = 60;
+      inp.ariaLabel = `${st.label} 내용`;
+      chk.onchange = () => { st.keep = Boolean(chk.checked); inp.disabled = !st.keep; };
+      inp.oninput = () => { st.value = inp.value; };
+      row.append(chk, el("span", "handoff-edit-lbl", st.label), inp);
+      editBox.appendChild(row);
+    });
+    wrap.appendChild(editBox);
+    card.appendChild(wrap);
+  }
+
   const btns = el("div", "btns");
+  let editBtn = null;
+  if (items.length) {
+    editBtn = el("button", "btn ghost", "내용 수정");
+    editBtn.onclick = () => {
+      editOpen = !editOpen;
+      editBox.classList.toggle("hidden", !editOpen);
+      summaryList.classList.toggle("hidden", editOpen);
+      editBtn.textContent = editOpen ? "미리보기" : "내용 수정";
+    };
+  }
   const yes = el("button", `btn primary${o.urgent ? " urgent" : ""}`, o.label);
   const no = el("button", "btn ghost", "괜찮아");
-  yes.onclick = () => { disable(card); send({ accept_offer: true }, o.label); };
+  yes.onclick = () => {
+    disable(card);
+    const payload = { accept_offer: true };
+    if (items.length) {
+      payload.handoff_context = editors
+        .filter((st) => st.keep && st.value.trim())
+        .map((st) => `${st.label}: ${st.value.trim()}`);
+    }
+    send(payload, o.label);
+  };
   no.onclick = () => { disable(card); send({ decline_offer: true, message: "괜찮아, 다음에" }, "괜찮아, 다음에"); };
+  if (editBtn) btns.append(editBtn);
   btns.append(yes, no);
   card.appendChild(btns);
   return card;

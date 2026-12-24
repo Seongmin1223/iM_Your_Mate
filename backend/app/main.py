@@ -41,6 +41,7 @@ from .schemas import (
     TriggerEvent,
 )
 from .session import MemorySessionStore, SessionState, SessionStore, SqliteSessionStore
+from .setup import install_setup_routes
 from .shop import ITEMS_BY_ID, SHOP_ITEMS, is_free_unlocked, total_leaves
 
 # 콘솔에서 LLM 호출 시간·실패 이유를 볼 수 있게 app 로거 출력
@@ -115,6 +116,7 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
     install_access_gate(app, settings.access_code)
 
     def view(state: SessionState) -> SessionView:
+        cur = orchestrator.settings
         return SessionView(session_id=state.id, mode=state.mode,
                            daily_mate=state.daily_mate,  # type: ignore[arg-type]
                            active_character=state.active_character,  # type: ignore[arg-type]
@@ -122,12 +124,13 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
                            completed_checklist=list(state.completed_checklist),
                            journeys=serialize_journeys(state.journeys, state.prefill_drafts),
                            memory_notes=list(state.memory_notes),
-                           memory_limit=effective_memory_limit(settings.memory_max_notes, state.chemi),
+                           memory_limit=effective_memory_limit(cur.memory_max_notes, state.chemi),
                            chemi=state.chemi,
-                           quota_left=quota_left(state, settings),
-                           quota_limit=quota_limit(state, settings))
+                           quota_left=quota_left(state, cur),
+                           quota_limit=quota_limit(state, cur))
 
     def to_response(state: SessionState, r: TurnResult) -> ChatResponse:
+        cur = orchestrator.settings
         _, _, stage_label = chemi_stage_for(state.chemi.get(r.active, 0))
         return ChatResponse(
             session_id=state.id, mode=r.mode,  # type: ignore[arg-type]
@@ -136,28 +139,30 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
             handoff=r.handoff, turn=r.turn, offer=r.offer,
             return_to=r.return_to,  # type: ignore[arg-type]
             route=r.route, guardrail_notes=r.notes,
-            quota_left=quota_left(state, settings),
-            quota_limit=quota_limit(state, settings),
+            quota_left=quota_left(state, cur),
+            quota_limit=quota_limit(state, cur),
             token_cost=r.token_cost,
             token_label=r.token_label,
             task_grace=r.task_grace,
             engine=r.engine,
             notification=r.notification,
             memory_saved=r.memory_saved, knowledge_refs=r.knowledge_refs,
+            knowledge_sources=r.knowledge_sources,
             comparison=r.comparison,
             chemi_stage=stage_label,
             newly_unlocked=r.newly_unlocked,
+            trace=r.trace,
         )
 
     def open_session(req: ChatRequest) -> SessionState:
         state = store.get_or_create(req.session_id, req.daily_mate)
-        if not can_chat(state, settings, req):
+        if not can_chat(state, orchestrator.settings, req):
             raise HTTPException(status_code=429, detail=QUOTA_MESSAGE)
         return state
 
     @app.get("/api/health")
     async def health() -> dict:
-        return {"ok": True, "engine": generator.mode}
+        return {"ok": True, "engine": orchestrator.generator.mode}
 
     @app.get("/api/characters", response_model=list[CharacterPublic])
     async def characters() -> list[CharacterPublic]:
@@ -665,6 +670,11 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
         state.record_share(today_kst())
         store.save(state)
         return view(state)
+
+    install_setup_routes(
+        app, orchestrator=orchestrator, store=store,
+        build_generator=build_generator, frontend_dir=FRONTEND_DIR,
+    )
 
     if serve_frontend and FRONTEND_DIR.is_dir():
         app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")

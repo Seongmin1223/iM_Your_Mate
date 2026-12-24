@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from ..characters.registry import Character
 from ..schemas import BridgeLine, Domain, MateTurn, MemoryNote, RouteDecision
@@ -37,6 +37,25 @@ class TurnContext:
     def in_own_area(self) -> bool:
         """지금 주제가 이 캐릭터 본인의 전문 영역인지."""
         return self.route.domain in self.character.domains
+
+
+def extract_usage(data: dict[str, Any]) -> tuple[int, int] | None:
+    """응답 JSON에 실제 토큰 usage가 있을 때만 (input, output)을 반환한다. 없으면 None."""
+    if not isinstance(data, dict):
+        return None
+    usage = data.get("usage")
+    if isinstance(usage, dict):
+        inp = usage.get("prompt_tokens")
+        out = usage.get("completion_tokens")
+        if isinstance(inp, int) and isinstance(out, int) and not isinstance(inp, bool) and not isinstance(out, bool):
+            return inp, out
+    meta = data.get("usageMetadata")
+    if isinstance(meta, dict):
+        inp = meta.get("promptTokenCount")
+        out = meta.get("candidatesTokenCount")
+        if isinstance(inp, int) and isinstance(out, int) and not isinstance(inp, bool) and not isinstance(out, bool):
+            return inp, out
+    return None
 
 
 class TurnGenerator(Protocol):

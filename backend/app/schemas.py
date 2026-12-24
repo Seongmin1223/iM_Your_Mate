@@ -194,6 +194,10 @@ class ChatRequest(BaseModel):
     # 알림에서 이어진 대화의 칩 ([바로 진행] / [나중에] / [그만 알려줘])
     notification_id: str | None = None
     notification_action: Literal["proceed", "later", "stop"] | None = None
+    # 전환 수락 시 고객이 검토·수정·제외한 인수인계 요약 항목 (일시 전달용, 장기 기억에 저장하지 않음)
+    handoff_context: list[str] | None = None
+    # 개발자 모드: true 일 때만 구조화된 AI 처리 과정(trace)을 반환한다
+    debug: bool = False
 
     @model_validator(mode="after")
     def _need_something(self) -> "ChatRequest":
@@ -205,6 +209,15 @@ class ChatRequest(BaseModel):
         return self
 
 
+class HandoffContextItem(BaseModel):
+    """전환 제안 카드에 표시할 인수인계 조건 항목. ephemeral=True 는 이번 대화에서만 전달하고 저장하지 않음."""
+    key: str
+    label: str
+    value: str
+    source: Literal["memory_note", "chat_context"] = "memory_note"
+    ephemeral: bool = False
+
+
 class HandoffOffer(BaseModel):
     """'필요하면 같이 볼까?' 수준의 opt-in 제안. 사용자가 수락해야 전환된다."""
     to_character: CharacterId
@@ -212,6 +225,8 @@ class HandoffOffer(BaseModel):
     area_name: str
     label: str              # 수락 버튼 문구
     urgent: bool = False    # D 영역 위험 신호 (서명·클릭 직전)
+    reason: str = ""
+    context_items: list[HandoffContextItem] = Field(default_factory=list)
 
 
 class HandoffEvent(BaseModel):
@@ -238,6 +253,44 @@ class Comparison(BaseModel):
     basis: str = ""
 
 
+class TraceKnowledgeItem(BaseModel):
+    id: str
+    title: str
+    domain: str
+
+
+class KnowledgeSource(BaseModel):
+    """답변에 참고된 금융 지식 카드 메타데이터 (미확인 링크는 빈 값 유지)."""
+    id: str
+    title: str
+    as_of: str = ""
+    source_name: str = ""
+    source_url: str = ""
+    review_status: str = "internal_draft"
+    applicable_conditions: list[str] = Field(default_factory=list)
+    caution: str = ""
+    memory_inputs: list[str] = Field(default_factory=list)
+
+
+class ProcessingTrace(BaseModel):
+    """개발자 모드(debug=true) 전용 처리 과정 요약. 원문 PII·API 키·시스템 프롬프트 미포함."""
+    masked_input: str = ""
+    pii_detected: list[str] = Field(default_factory=list)
+    route: RouteDecision
+    from_character: CharacterId
+    to_character: CharacterId
+    mode: ChatMode
+    switch_reason: str | None = None
+    situation: str = "chat"
+    knowledge_cards: list[TraceKnowledgeItem] = Field(default_factory=list)
+    guardrail_notes: list[str] = Field(default_factory=list)
+    engine: str
+    llm_calls: int = 0
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    latency_ms: int = 0
+
+
 class ChatResponse(BaseModel):
     session_id: str
     mode: ChatMode
@@ -260,9 +313,11 @@ class ChatResponse(BaseModel):
     # 이번 턴에 기억 노트에 신규/갱신 저장된 추상화 항목 및 참조한 금융 지식 카드 id
     memory_saved: list[MemoryNote] = Field(default_factory=list)
     knowledge_refs: list[str] = Field(default_factory=list)
+    knowledge_sources: list[KnowledgeSource] = Field(default_factory=list)
     comparison: Comparison | None = None
     chemi_stage: str = ""
     newly_unlocked: list[str] = Field(default_factory=list)
+    trace: ProcessingTrace | None = None
 
 
 class CharacterPublic(BaseModel):

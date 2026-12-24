@@ -1,0 +1,41 @@
+# CHANGELOG
+
+`iM your mate`의 **발표 당시 기준선**, **`origin/main` 후속 반영분**, **`feat/public-portfolio-upgrade` 고도화분**을 구분해 기록합니다.
+
+## [feat/public-portfolio-upgrade] — 2026-12-23 ~ 2026-12-24 (진행 중)
+
+### Added
+- **원클릭 OS 실행 진입점** (`4f4919d`): `START_WINDOWS.bat`(ASCII+CRLF), `START_MAC.command`, `start.sh`(LF+`+x`), `.gitattributes`, `scripts/bootstrap.py`, `backend/tests/test_bootstrap.py`.
+- **로컬 전용 최초 실행 설정 화면** (`8173665`): `/setup`, `/api/setup/{status,test,apply,reset}` (`backend/app/setup.py`, `frontend/setup.html`). loopback 전용(프록시 헤더 403), Base URL SSRF 차단, 끝 4자리 마스킹, 명시 체크 시에만 원자적 `.env` 저장, 무중단 런타임 교체.
+- **오프라인 GitHub Actions CI & 커버리지** (`d7ac8dd`, `a8aece5`): `.github/workflows/test.yml`(Python 3.10·3.12, `set -o pipefail`, `LLM_PROVIDER=demo`), `backend/pytest.ini` `live` 마커 기본 제외, `pytest-cov`.
+- **Developer 모드 AI 처리 과정 시각화** (`ff50c05`): `ChatRequest.debug` 옵트인 `ProcessingTrace`, 실제 OpenAI/Gemini `usage` 추출(미제공 시 `"측정 불가"`), 6단계 접이식 패널.
+- **AI 답변 근거 확인** (`6943c25`): `KnowledgeCard` 선택 메타데이터(`source_name`, `source_url`, `review_status`, `applicable_conditions`), `ChatResponse.knowledge_sources`, `[어떤 정보를 참고했나요?]` 접이식 UI.
+- **전문 상담 인수인계 요약** (`aa6b326`): `HandoffOffer.reason`·`context_items`(소득 `ephemeral=True` 분리), `accept_offer` 수정·제외 전달 및 PII 마스킹.
+
+### Fixed
+- `setup.html` 초기화 시 `localStorage` 키 불일치(`im_mate_session` → `iMYourMate.session`) 수정 (`6943c25`).
+- `.github/workflows/test.yml`에서 `tee` 파이프가 pytest 실패를 가릴 수 있던 문제 수정 (`set -o pipefail`, `a8aece5`).
+- 짧은 모바일 화면에서 바텀시트 하단이 잘리지 않도록 `.sheet` 스크롤 가드(`max-height: 88dvh; overflow-y: auto;`) 추가 (`a8aece5`).
+
+### Changed
+- `README.md`, `backend/.env.example`, `.gitignore`를 실제 코드(Pre-fill 10종, 확정 담당 표기, `HOST`/`PORT` 안내, `*.log`/커버리지 파일 제외)와 동기화 (`bb2c108`).
+
+## [main] — 2026-12-23 (`136acc3`)
+
+### Added / Fixed
+- `feat/solar-knowledge-memory-prefill`의 레드팀 보강 커밋 2건 통합 (`136acc3`): `4천`/`1억5천` 금액 파싱 정교화, 거절 인용문 오탐 방지(`0b39b38`), L4 다크패턴 결정론 규칙 4종(`parasocial`, `loss_aversion`, `sneak_bundle`, `gamified_financial_push`) 및 부정 발화 오부착 방지(`fb4d172`).
+- 소득 비저장 정책(`extract_income`)에 맞춰 단위 테스트 정렬 (`161 passed`).
+
+## [main] — 2026-12-21 ~ 2026-12-22 (`c4ad3f4`, `674ea5b`)
+
+- 적금 중도해지 vs 예적금담보대출 결정론 계산식·비교표(`backend/app/products/`), 만기 D-7 알림 추가.
+- 소득·연봉·부채 기억 노트 비저장 정책 적용(`이번 대화 (저장 안 함)`).
+- 외부 공유용 `ACCESS_CODE` 게이트 및 `noindex` 헤더(`backend/app/gateway/access.py`).
+- `IM_PERK_ENABLED=false` 기본 비활성화(거래 실적과 AI 이용량 분리).
+- 겨울 테마 홈·퀵메뉴 진입점, N빵 `money_request`(나에게 송금 요청, Pre-fill 10종), 마스코트 모드 유지, PWA 아이콘/매니페스트.
+
+## [발표 당시 프로토타입 기준선] — 2026-12-18 (`0963f2d`, PR #1)
+
+- BAZE 6종 티어드 폴백·Upstage Solar·Gemini·오프라인 목업 라우팅.
+- 영역별 분리 금융 지식 카드 17장 + 1-hop 연계 검색, 보이는 기억 노트(PII 방화벽·상한 12~20), Pre-fill 초안·2단계 확인, 과업 보드, 트리거 알림 1단계.
+- 발표 당시 기록: 자동화 테스트 **145건 통과**, 라이브 레드팀 **23개 시나리오 수행**. *(최신 브랜치는 `186 passed` / 커버리지 `91%`로 별도 표기)*

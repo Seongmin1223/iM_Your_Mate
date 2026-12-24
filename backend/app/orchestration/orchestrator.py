@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import random
+import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
@@ -28,12 +29,13 @@ from ..journeys import track_journey_from_turn
 from ..knowledge.retriever import format_knowledge_blocks, retrieve_knowledge
 from ..llm.base import Situation, TurnContext, TurnGenerator
 from ..llm.demo import retry_turn
-from ..memory.notes import extract_memory_drafts, upsert_memory_note
+from ..memory.notes import extract_income, extract_memory_drafts, upsert_memory_note
 from ..prefill.engine import build_prefill, infer_action_tool, refine_tool
 from ..products import compare as products
 from ..schemas import (
-    SPECIALIST_DOMAINS, BridgeLine, ChatRequest, Comparison, Domain, HandoffEvent, HandoffOffer, MateTurn,
-    MemoryNote, MemoryNoteDraft, Notification, RouteDecision,
+    SPECIALIST_DOMAINS, BridgeLine, ChatRequest, Comparison, Domain, HandoffContextItem,
+    HandoffEvent, HandoffOffer, KnowledgeSource, MateTurn, MemoryNote, MemoryNoteDraft,
+    Notification, ProcessingTrace, RouteDecision, TraceKnowledgeItem,
 )
 from ..triggers.engine import TriggerEngine
 from ..session import Message, PendingOffer, SessionState
@@ -60,11 +62,13 @@ class TurnResult:
     notification: Notification | None = None
     memory_saved: list[MemoryNote] = field(default_factory=list)
     knowledge_refs: list[str] = field(default_factory=list)
+    knowledge_sources: list[KnowledgeSource] = field(default_factory=list)
     token_cost: int = 0
     token_label: str = ""
     task_grace: bool = False
     newly_unlocked: list[str] = field(default_factory=list)
     comparison: Comparison | None = None
+    trace: ProcessingTrace | None = None
 
 
 def _has_talk(state: SessionState) -> bool:
@@ -77,6 +81,64 @@ class _Switch:
     to: str
     reason: str            # accepted | direct | return | daily | risk
     with_bridge: bool = True
+
+
+_DOMAIN_HANDOFF_REASON: dict[Domain, str] = {
+    Domain.CREDIT: "대출·주거자금·신용 조건은 전문 영역(A)에서 기준과 절차를 정확히 정리할 수 있어요.",
+    Domain.SPENDING: "카드·청년지원금·세액공제·환전 조건은 전문 영역(B)에서 빠짐없이 비교할 수 있어요.",
+    Domain.ASSET: "적금 유지·중도해지 손실·만기 자금 설계는 전문 영역(C)에서 차분히 따져볼 수 있어요.",
+    Domain.SECURITY: "계약서·의심 문자·보안 점검은 전문 영역(D)의 체크리스트와 공공 검증 안내가 필요해요.",
+}
+
+_MEMORY_KEY_LABELS: dict[str, str] = {
+    "profile.region": "거주 지역",
+    "housing.rent_amount": "월세",
+    "housing.rent_day": "출금일",
+    "housing.deposit": "목표 보증금",
+    "housing.move_plan": "현재 상황",
+    "goal.saving_target": "저축 목표",
+    "goal.savings_keep": "적금 고민",
+    "schedule.payday": "월급날",
+    "schedule.travel": "여행 일정",
+    "spending.travel_budget": "여행 예산",
+}
+
+
+def _handoff_reason(domain: Domain, urgent: bool) -> str:
+    if urgent:
+        return "서명·클릭 직전 위험 신호가 감지되어 전문 영역(D)에서 먼저 안전 점검이 필요해요."
+    return _DOMAIN_HANDOFF_REASON.get(domain, "전문 상담이 필요한 주제로 보여 연결을 제안해요.")
+
+
+def _build_handoff_items(
+    memory_notes: list[MemoryNote],
+    masked_text: str,
+) -> list[HandoffContextItem]:
+    items: list[HandoffContextItem] = []
+    seen_keys: set[str] = set()
+    # 소득·연봉은 장기 기억에 저장하지 않고 이번 대화(ephemeral=True)로만 인수인계한다
+    income = extract_income(masked_text)
+    if income:
+        items.append(HandoffContextItem(
+            key="chat.income", label="연 소득", value=income,
+            source="chat_context", ephemeral=True,
+        ))
+        seen_keys.add("chat.income")
+    for note in memory_notes:
+        if note.key in seen_keys:
+            continue
+        label = _MEMORY_KEY_LABELS.get(note.key, note.category)
+        value = (note.value or note.summary).strip()
+        if not value:
+            continue
+        items.append(HandoffContextItem(
+            key=note.key, label=label, value=value,
+            source="memory_note", ephemeral=False,
+        ))
+        seen_keys.add(note.key)
+        if len(items) >= 6:
+            break
+    return items
 
 
 class Orchestrator:
@@ -165,6 +227,7 @@ class Orchestrator:
             area_name=owner.area_name,
             label=f"{josa(owner.name, '이랑')} 같이 보기",
             urgent=urgent,
+            reason=_handoff_reason(decision.domain, urgent),
         )
 
     # ---------- 생성 ----------
@@ -203,6 +266,7 @@ class Orchestrator:
             return await self.fallback.generate_turn(ctx), f"{self.fallback.mode} (fallback)", reason[:160]
 
     async def _notification_turn(self, state: SessionState, req: ChatRequest, send) -> TurnResult:
+        started = time.perf_counter()
         n = self.triggers.find(state, req.notification_id)  # type: ignore[arg-type]
         label = {"proceed": "바로 진행", "later": "나중에", "stop": "그만 알려줘"}[req.notification_action]  # type: ignore[index]
         state.history.append(Message(role="user", text=label))
@@ -218,13 +282,35 @@ class Orchestrator:
             domain=Domain.SMALLTALK, situation="chat", notification_action=req.notification_action,
         )
         state.record_turn(today, tokens=token_cost)
+        route_dec = RouteDecision(domain=Domain.SMALLTALK, confidence=1.0, source="forced")
+        trace = (
+            ProcessingTrace(
+                masked_input=label,
+                pii_detected=[],
+                route=route_dec,
+                from_character=state.active_character,  # type: ignore[arg-type]
+                to_character=state.active_character,  # type: ignore[arg-type]
+                mode=state.mode,  # type: ignore[arg-type]
+                switch_reason=None,
+                situation="notification_action",
+                knowledge_cards=[],
+                guardrail_notes=[],
+                engine="trigger-template",
+                llm_calls=0,
+                input_tokens=None,
+                output_tokens=None,
+                latency_ms=int((time.perf_counter() - started) * 1000),
+            )
+            if req.debug else None
+        )
         return TurnResult(
             active=state.active_character, mode=state.mode, handoff=None, turn=turn, offer=None,
             return_to=state.return_stack[-1] if state.return_stack else None,
-            route=RouteDecision(domain=Domain.SMALLTALK, confidence=1.0, source="forced"),
+            route=route_dec,
             notes=[], engine="trigger-template", notification=n,
             token_cost=token_cost, token_label=token_label,
             task_grace=(before_left == 0),
+            trace=trace,
         )
 
     @staticmethod
@@ -238,6 +324,28 @@ class Orchestrator:
     # ---------- 한 턴 ----------
 
     async def run_turn(self, state: SessionState, req: ChatRequest, emit: EventSink | None = None) -> TurnResult:
+        started = time.perf_counter()
+        llm_calls = 0
+        in_tokens = 0
+        out_tokens = 0
+        usage_seen = False
+
+        def add_usage() -> None:
+            nonlocal in_tokens, out_tokens, usage_seen
+            u = getattr(self.generator, "last_usage", None)
+            if isinstance(u, tuple) and len(u) == 2 and all(isinstance(x, int) for x in u):
+                in_tokens += u[0]
+                out_tokens += u[1]
+                usage_seen = True
+
+        async def tracked_classify(text: str, context: str = "") -> tuple[Domain, float] | None:
+            nonlocal llm_calls
+            llm_calls += 1
+            try:
+                return await self.generator.classify(text, context)
+            finally:
+                add_usage()
+
         async def send(event: str, data: dict[str, Any]) -> None:
             if emit:
                 await emit(event, data)
@@ -266,7 +374,7 @@ class Orchestrator:
         if carried and not masked.text:
             decision = RouteDecision(domain=carried.domain, confidence=1.0, source="carry")
         elif user_text:
-            classifier = self.generator.classify if self.generator.is_live else None
+            classifier = tracked_classify if self.generator.is_live else None
             context = "\n".join(
                 f"{'사용자' if m.role == 'user' else self.registry[m.character].name if m.character else '메이트'}: {m.text}"
                 for m in state.recent(1))
@@ -300,8 +408,17 @@ class Orchestrator:
             bridge = None
             if switch.with_bridge and switch.to != prev_id:
                 await send("typing", {"character": prev_id})
+                use_llm_bridge = (
+                    (self.settings.bridge_mode == "llm" or (self.settings.bridge_mode == "auto" and self.generator.is_live))
+                    and self.generator.is_live
+                    and switch.reason not in ("return", "daily", "mate_change")
+                )
+                if use_llm_bridge:
+                    llm_calls += 1
                 bridge = await self._bridge(frm, to, user_text, returning=switch.reason in ("return", "daily"),
                                             handover=switch.reason == "mate_change")
+                if use_llm_bridge:
+                    add_usage()
                 await send("bridge", {"from_character": prev_id, "to_character": switch.to,
                                       "reason": switch.reason, "bridge": bridge.model_dump()})
             handoff = HandoffEvent(from_character=prev_id, to_character=switch.to,  # type: ignore[arg-type]
@@ -337,6 +454,13 @@ class Orchestrator:
         if offer:
             situation = "offer"
 
+        handoff_summary = None
+        if handoff_from:
+            if req.accept_offer and req.handoff_context is not None:
+                cleaned_items = [mask_pii(str(x).strip()).text for x in req.handoff_context if str(x).strip()]
+                handoff_summary = " / ".join(x for x in cleaned_items if x)[:300] or None
+            else:
+                handoff_summary = self._summary(state, user_text)
         ctx = TurnContext(
             character=char,
             user_text=user_text if situation not in ("entry", "welcome_back", "mate_greeting") else "",
@@ -346,7 +470,7 @@ class Orchestrator:
             mode=state.mode,
             situation=situation,
             handoff_from=handoff_from if situation in ("chat", "mate_greeting") else None,
-            handoff_summary=self._summary(state, user_text) if handoff_from else None,
+            handoff_summary=handoff_summary,
             intro_hint=(fill_names(char.daily_greeting, frm=handoff_from.name if handoff_from else None)
                         if situation == "mate_greeting"
                         else char.welcome_back if handoff_from and switch and switch.reason == "daily"
@@ -377,6 +501,22 @@ class Orchestrator:
         )
         ctx.knowledge_blocks = format_knowledge_blocks(cards)
         knowledge_refs = [card.id for card in cards]
+        knowledge_sources = [
+            KnowledgeSource(
+                id=card.id,
+                title=card.title,
+                as_of=card.as_of,
+                source_name=card.source_name,
+                source_url=card.source_url,
+                review_status=card.review_status,
+                applicable_conditions=list(card.applicable_conditions),
+                caution=card.caution,
+                memory_inputs=[
+                    n.summary for n in state.memory_notes if n.key in card.memory_keys
+                ],
+            )
+            for card in cards
+        ]
 
         # 시나리오 ② 적금 해지 고민: 숫자는 계산 엔진이 만들고 모델은 그 사실만 말로 옮긴다
         comparison = (products.detect(user_text, char.id)
@@ -385,7 +525,11 @@ class Orchestrator:
             ctx.knowledge_blocks = [*ctx.knowledge_blocks, products.facts_block(comparison)]
 
         await send("typing", {"character": char.id})
+        if self.generator.is_live:
+            llm_calls += 1
         raw_turn, engine, error = await self._generate(ctx)
+        if self.generator.is_live:
+            add_usage()
         guarded = apply_guardrails(
             raw_turn, character=char, route=ctx.route, mode=state.mode,
             offering=offer is not None,
@@ -436,6 +580,10 @@ class Orchestrator:
             )
             if saved_note and all(x.id != saved_note.id for x in memory_saved):
                 memory_saved.append(saved_note)
+
+        # 제안 카드의 인수인계 요약: 방금 저장된 비민감 기억 + 이번 대화 일시 조건(소득 등 비저장) 반영
+        if offer:
+            offer.context_items = _build_handoff_items(state.memory_notes, masked.text)
 
         # 자연어 송금·저축·환전 등 실행 요청인데 LLM이 tool_call을 누락한 경우 안전하게 보강
         if (turn.tool_call is None and situation == "chat" and not offer
@@ -507,11 +655,34 @@ class Orchestrator:
             after_left == 0 and (before_left == 0 or state.mode == "specialist")
         )
 
+        trace = (
+            ProcessingTrace(
+                masked_input=masked.text,
+                pii_detected=list(masked.found),
+                route=ctx.route,
+                from_character=prev_id,  # type: ignore[arg-type]
+                to_character=char.id,  # type: ignore[arg-type]
+                mode=state.mode,  # type: ignore[arg-type]
+                switch_reason=(switch.reason if switch else None),
+                situation=situation,
+                knowledge_cards=[
+                    TraceKnowledgeItem(id=c.id, title=c.title, domain=c.domain.value) for c in cards
+                ],
+                guardrail_notes=list(notes),
+                engine=engine,
+                llm_calls=llm_calls,
+                input_tokens=(in_tokens if usage_seen else None),
+                output_tokens=(out_tokens if usage_seen else None),
+                latency_ms=int((time.perf_counter() - started) * 1000),
+            )
+            if req.debug else None
+        )
         return TurnResult(
             active=char.id, mode=state.mode, handoff=handoff, turn=turn, offer=offer,
             return_to=state.return_stack[-1] if state.return_stack else None,
             route=decision, notes=notes, engine=engine,
             memory_saved=memory_saved, knowledge_refs=knowledge_refs,
+            knowledge_sources=knowledge_sources,
             token_cost=token_cost, token_label=token_label, task_grace=task_grace,
-            newly_unlocked=newly_unlocked, comparison=comparison,
+            newly_unlocked=newly_unlocked, comparison=comparison, trace=trace,
         )
