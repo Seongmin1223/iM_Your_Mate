@@ -60,3 +60,105 @@ def savings_vs_loan(*, balance: int, need: int, days: int, term_months: int, rat
         need=need, days=days, loan_rate=loan_rate, loan_interest=round(loan_interest),
         loan_limit=int(balance * ltv),
     )
+
+
+@dataclass(frozen=True)
+class RentVsJeonse:
+    months: int
+    loan_needed: int
+    rent_monthly_total: int
+    rent_opp_monthly: int
+    rent_total_cost: int
+    jeonse_interest_monthly: int
+    jeonse_opp_monthly: int
+    jeonse_fee_monthly: int
+    jeonse_monthly_total: int
+    jeonse_total_cost: int
+    diff_monthly: int       # 전세 - 월세 (양수면 전세 비용이 더 큼)
+    diff_total: int
+
+
+def rent_vs_jeonse(
+    *,
+    monthly_rent: int,
+    current_deposit: int,
+    target_deposit: int,
+    own_cash: int,
+    loan_rate: float,
+    opportunity_rate: float,
+    insurance_fee: int,
+    moving_fee: int,
+    months: int = 24,
+) -> RentVsJeonse:
+    """월세 유지 vs 전세 이동 비용 비교 (단리·세전·원금만기상환 예시)."""
+    if months <= 0:
+        raise ValueError("예상 거주기간(months)은 1개월 이상이어야 함")
+    if min(monthly_rent, current_deposit, target_deposit, own_cash, insurance_fee, moving_fee) < 0:
+        raise ValueError("금액 항목은 0 이상이어야 함")
+    if loan_rate < 0 or opportunity_rate < 0:
+        raise ValueError("금리 항목은 0 이상이어야 함")
+
+    loan_needed = max(0, target_deposit - own_cash)
+    rent_opp_monthly = current_deposit * opportunity_rate / 100 / 12
+    rent_monthly_total = monthly_rent + rent_opp_monthly
+    rent_total_cost = rent_monthly_total * months
+
+    jeonse_interest_monthly = loan_needed * loan_rate / 100 / 12
+    jeonse_opp_monthly = min(own_cash, target_deposit) * opportunity_rate / 100 / 12
+    jeonse_fee_total = insurance_fee + moving_fee
+    jeonse_fee_monthly = jeonse_fee_total / months
+    jeonse_monthly_total = jeonse_interest_monthly + jeonse_opp_monthly + jeonse_fee_monthly
+    jeonse_total_cost = jeonse_monthly_total * months
+
+    return RentVsJeonse(
+        months=months,
+        loan_needed=round(loan_needed),
+        rent_monthly_total=round(rent_monthly_total),
+        rent_opp_monthly=round(rent_opp_monthly),
+        rent_total_cost=round(rent_total_cost),
+        jeonse_interest_monthly=round(jeonse_interest_monthly),
+        jeonse_opp_monthly=round(jeonse_opp_monthly),
+        jeonse_fee_monthly=round(jeonse_fee_monthly),
+        jeonse_monthly_total=round(jeonse_monthly_total),
+        jeonse_total_cost=round(jeonse_total_cost),
+        diff_monthly=round(jeonse_monthly_total) - round(rent_monthly_total),
+        diff_total=round(jeonse_total_cost) - round(rent_total_cost),
+    )
+
+
+def savings_custom(
+    *,
+    monthly: int,
+    months_paid: int,
+    months_remaining: int,
+    rate: float,
+    cancel_rate: float,
+    need: int,
+    loan_rate: float,
+    days: int,
+    ltv: float = 0.95,
+) -> SavingsVsLoan:
+    """사용자 조정 파라미터 기반 적금 중도해지 vs 예적금담보대출 비교 (단리·세전 예시)."""
+    if min(monthly, months_paid, need, days) <= 0 or months_remaining < 0:
+        raise ValueError("납입액·납입개월·필요자금·상환일수는 양수, 잔여기간은 0 이상이어야 함")
+    balance = monthly * months_paid
+    term_months = months_paid + months_remaining
+    maturity = installment_interest(monthly, rate, [term_months - i for i in range(months_paid)])
+    cancel = installment_interest(monthly, cancel_rate, [months_paid - i for i in range(months_paid)])
+    loan_interest = need * loan_rate / 100 * days / 365
+    return SavingsVsLoan(
+        balance=balance,
+        monthly=monthly,
+        months_paid=months_paid,
+        term_months=term_months,
+        rate=rate,
+        cancel_rate=cancel_rate,
+        maturity_interest=round(maturity),
+        cancel_interest=round(cancel),
+        loss_if_cancel=round(maturity) - round(cancel),
+        need=need,
+        days=days,
+        loan_rate=round(loan_rate, 2),
+        loan_interest=round(loan_interest),
+        loan_limit=int(balance * ltv),
+    )

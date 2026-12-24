@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>iM your mate · 금융 의사결정 시뮬레이터</title>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <meta name="theme-color" content="#00b49c">
+  <style>
+    :root { --mint:#00b49c; --mint-deep:#13917f; --mint-soft:#e3f2ef; --bg:#eef1f3; --paper:#fff; --ink:#191f28; --sub:#4e5968; --muted:#8b95a1; --line:#e5e8eb; }
+    * { box-sizing: border-box; }
+    body { margin:0; padding:20px 14px 36px; background:linear-gradient(180deg,var(--mint-soft) 0%,var(--bg) 220px); font-family:"Pretendard",-apple-system,"Malgun Gothic",sans-serif; color:var(--ink); }
+    .wrap { max-width:680px; margin:0 auto; }
+    .top { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; flex-wrap:wrap; }
+    h1 { margin:0; font-size:21px; }
+    .nav { font-size:13px; color:var(--mint-deep); text-decoration:none; font-weight:700; }
+    .notice { background:#fff7e6; color:#7a4b00; border:1px solid #f7dfaa; border-radius:12px; padding:10px 12px; font-size:12.5px; line-height:1.5; margin-bottom:14px; }
+    .tabs { display:flex; gap:8px; margin-bottom:14px; }
+    .tab { flex:1; border:1.5px solid var(--line); background:#fff; border-radius:12px; padding:11px; font-size:14px; font-weight:700; color:var(--sub); cursor:pointer; }
+    .tab.active { border-color:var(--mint); background:var(--mint-soft); color:var(--mint-deep); }
+    .card { background:var(--paper); border:1px solid var(--line); border-radius:20px; padding:18px; margin-bottom:14px; box-shadow:0 8px 24px rgba(25,31,40,.05); }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px; }
+    label { display:grid; gap:4px; font-size:12px; font-weight:700; color:var(--sub); }
+    input[type="number"] { border:1.5px solid var(--line); border-radius:10px; padding:8px 10px; font-size:14px; color:var(--ink); }
+    input[type="number"]:focus { outline:none; border-color:var(--mint); }
+    .cmp { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:14px; }
+    .box { background:#f8fafb; border:1px solid var(--line); border-radius:14px; padding:12px; }
+    .box b { display:block; font-size:13px; margin-bottom:6px; }
+    .big { font-size:20px; font-weight:800; color:var(--ink); }
+    .sub { font-size:12px; color:var(--sub); line-height:1.45; margin-top:4px; }
+    .meta { margin-top:12px; padding-top:10px; border-top:1px solid var(--line); font-size:12px; color:var(--muted); line-height:1.55; }
+    .badge { display:inline-block; font-size:11px; font-weight:700; color:var(--mint-deep); background:var(--mint-soft); padding:2px 8px; border-radius:99px; margin-bottom:8px; }
+    .hidden { display:none !important; }
+    @media (max-width:520px) { .cmp { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <div class="top">
+      <h1>금융 의사결정 시뮬레이터</h1>
+      <a class="nav" href="/">← 메이트 앱으로 돌아가기</a>
+    </div>
+    <div class="notice">모든 계산은 백엔드 결정론적 계산식(<code>products/calc.py</code>)이 수행합니다. <strong>예시 계산</strong>이며 실제 승인 금리·한도·세후 금액과 다를 수 있고, 특정 상품 가입·대출을 권유하지 않습니다.</div>
+
+    <div class="tabs">
+      <button type="button" class="tab active" data-tab="rj">월세 vs 전세 비용 비교</button>
+      <button type="button" class="tab" data-tab="sv">적금 해지 vs 예담대 비교</button>
+    </div>
+
+    <section id="panel-rj" class="card">
+      <span class="badge">사용자 입력 가정값 기준</span>
+      <div class="grid">
+        <label>월세 (원)<input id="rj-rent" type="number" step="50000" value="500000"></label>
+        <label>현재 월세 보증금 (원)<input id="rj-cur" type="number" step="1000000" value="10000000"></label>
+        <label>목표 전세보증금 (원)<input id="rj-tgt" type="number" step="5000000" value="200000000"></label>
+        <label>자기자금 (원)<input id="rj-own" type="number" step="5000000" value="80000000"></label>
+        <label>전세대출 금리 (연 %)<input id="rj-rate" type="number" step="0.1" value="3.8"></label>
+        <label>자기자금 기회비용 (연 %)<input id="rj-opp" type="number" step="0.1" value="3.0"></label>
+        <label>보증보험료 예상 (원)<input id="rj-ins" type="number" step="50000" value="400000"></label>
+        <label>중개보수·이사비용 (원)<input id="rj-mov" type="number" step="100000" value="1200000"></label>
+        <label>예상 거주기간 (개월)<input id="rj-mon" type="number" min="1" max="120" value="24"></label>
+      </div>
+      <div id="rj-out" class="sub">계산 중…</div>
+    </section>
+
+    <section id="panel-sv" class="card hidden">
+      <span id="sv-badge" class="badge">기준표 예시값 불러오는 중…</span>
+      <div class="grid">
+        <label>월 납입액 (원)<input id="sv-monthly" type="number" step="50000" value="300000"></label>
+        <label>납입 개월 수<input id="sv-paid" type="number" min="1" max="120" value="6"></label>
+        <label>만기 잔여기간 (개월)<input id="sv-rem" type="number" min="0" max="120" value="1"></label>
+        <label>약정 금리 (연 %)<input id="sv-rate" type="number" step="0.1" value="4.5"></label>
+        <label>중도해지 이율 (연 %)<input id="sv-cancel" type="number" step="0.1" value="0.4"></label>
+        <label>필요 자금 (원)<input id="sv-need" type="number" step="100000" value="1000000"></label>
+        <label>담보대출 금리 (연 %)<input id="sv-lrate" type="number" step="0.1" value="5.5"></label>
+        <label>예상 상환일 (일)<input id="sv-days" type="number" min="1" max="3650" value="14"></label>
+      </div>
+      <div id="sv-out" class="sub">계산 중…</div>
+    </section>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const fmt = (n) => Number(n).toLocaleString("ko-KR") + "원";
+    const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+    document.querySelectorAll(".tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b === btn));
+        $("panel-rj").classList.toggle("hidden", btn.dataset.tab !== "rj");
+        $("panel-sv").classList.toggle("hidden", btn.dataset.tab !== "sv");
+      });
+    });
+
+    async function calcRJ() {
+      const payload = {
+        monthly_rent: Number($("rj-rent").value) || 0,
+        current_deposit: Number($("rj-cur").value) || 0,
+        target_deposit: Number($("rj-tgt").value) || 0,
+        own_cash: Number($("rj-own").value) || 0,
+        loan_rate: Number($("rj-rate").value) || 0,
+        opportunity_rate: Number($("rj-opp").value) || 0,
+        insurance_fee: Number($("rj-ins").value) || 0,
+        moving_fee: Number($("rj-mov").value) || 0,
+        months: Math.max(1, Number($("rj-mon").value) || 24),
+      };
+      const res = await fetch("/api/simulator/rent-vs-jeonse", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      const d = await res.json();
+      const out = $("rj-out");
+      out.innerHTML = "";
+      if (!res.ok) { out.textContent = d.detail || "입력 값을 확인해 주세요."; return; }
+      const cmp = mk("div", "cmp");
+      const b1 = mk("div", "box");
+      b1.append(mk("b", "", "월세 유지"), mk("div", "big", `월 ${fmt(d.rent_monthly_total)}`), mk("div", "sub", `${d.months}개월 총 ${fmt(d.rent_total_cost)} · 기회비용 월 ${fmt(d.rent_opp_monthly)}`));
+      const b2 = mk("div", "box");
+      b2.append(mk("b", "", "전세 이동"), mk("div", "big", `월 ${fmt(d.jeonse_monthly_total)}`), mk("div", "sub", `${d.months}개월 총 ${fmt(d.jeonse_total_cost)} · 필요 대출 ${fmt(d.loan_needed)} · 이자 월 ${fmt(d.jeonse_interest_monthly)} · 부대비 월 ${fmt(d.jeonse_fee_monthly)}`));
+      cmp.append(b1, b2);
+      const diffTxt = d.diff_total === 0 ? "두 방식의 총 예시 비용이 같습니다."
+        : d.diff_total > 0 ? `예시 가정에서 전세 이동 총비용이 월세 유지보다 약 ${fmt(d.diff_total)} 더 큽니다.`
+        : `예시 가정에서 전세 이동 총비용이 월세 유지보다 약 ${fmt(-d.diff_total)} 더 적습니다.`;
+      const meta = mk("div", "meta");
+      meta.append(
+        mk("div", "", diffTxt),
+        mk("div", "", `포함: ${d.included_items.join(", ")}`),
+        mk("div", "", `제외: ${d.excluded_items.join(", ")}`),
+        mk("div", "", d.notice),
+      );
+      out.append(cmp, meta);
+    }
+
+    async function calcSV() {
+      const payload = {
+        monthly: Math.max(10000, Number($("sv-monthly").value) || 300000),
+        months_paid: Math.max(1, Number($("sv-paid").value) || 1),
+        months_remaining: Math.max(0, Number($("sv-rem").value) || 0),
+        rate: Number($("sv-rate").value) || 0,
+        cancel_rate: Number($("sv-cancel").value) || 0,
+        need: Math.max(10000, Number($("sv-need").value) || 10000),
+        loan_rate: Number($("sv-lrate").value) || 0,
+        days: Math.max(1, Number($("sv-days").value) || 1),
+      };
+      const res = await fetch("/api/simulator/savings-vs-loan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      const d = await res.json();
+      const out = $("sv-out");
+      out.innerHTML = "";
+      if (!res.ok) { out.textContent = d.detail || "입력 값을 확인해 주세요."; return; }
+      $("sv-badge").textContent = d.user_overridden_fields.length
+        ? `기준표(${d.basis_date}) 대비 사용자 변경: ${d.user_overridden_fields.join(", ")}`
+        : `기준표(${d.basis_date}) 예시값 사용 중`;
+      const cmp = mk("div", "cmp");
+      const b1 = mk("div", "box");
+      b1.append(mk("b", "", "지금 중도해지"), mk("div", "big", fmt(d.loss_if_cancel)), mk("div", "sub", `줄어드는 이자 (만기 ${fmt(d.maturity_interest)} → 해지 ${fmt(d.cancel_interest)})`));
+      const b2 = mk("div", "box");
+      b2.append(mk("b", "", "예적금담보대출 유지"), mk("div", "big", fmt(d.loan_interest)), mk("div", "sub", `${d.days}일 대출 이자 · 한도 ${fmt(d.loan_limit)} (${d.within_limit ? "필요자금 이내" : "한도 초과"})`));
+      cmp.append(b1, b2);
+      const diffTxt = d.saving_by_loan === 0 ? "두 방식의 세전 비용 차이가 없습니다."
+        : d.saving_by_loan > 0 ? `세전 예시 기준 중도해지 손실이 대출 이자보다 ${fmt(d.saving_by_loan)} 더 큽니다.`
+        : `세전 예시 기준 대출 이자가 중도해지 손실보다 ${fmt(-d.saving_by_loan)} 더 큽니다.`;
+      const meta = mk("div", "meta");
+      meta.append(
+        mk("div", "", diffTxt),
+        mk("div", "", `포함: ${d.included_items.join(", ")}`),
+        mk("div", "", `제외: ${d.excluded_items.join(", ")}`),
+        mk("div", "", d.notice),
+      );
+      out.append(cmp, meta);
+    }
+
+    let rjTimer, svTimer;
+    ["rj-rent","rj-cur","rj-tgt","rj-own","rj-rate","rj-opp","rj-ins","rj-mov","rj-mon"].forEach((id) => {
+      $(id).addEventListener("input", () => { clearTimeout(rjTimer); rjTimer = setTimeout(calcRJ, 120); });
+    });
+    ["sv-monthly","sv-paid","sv-rem","sv-rate","sv-cancel","sv-need","sv-lrate","sv-days"].forEach((id) => {
+      $(id).addEventListener("input", () => { clearTimeout(svTimer); svTimer = setTimeout(calcSV, 120); });
+    });
+
+    (async () => {
+      try {
+        const d = await (await fetch("/api/simulator/defaults")).json();
+        const s = d.savings;
+        $("sv-monthly").value = s.monthly;
+        $("sv-paid").value = s.months_paid;
+        $("sv-rem").value = s.months_remaining;
+        $("sv-rate").value = s.rate;
+        $("sv-cancel").value = s.cancel_rate;
+        $("sv-need").value = s.need;
+        $("sv-lrate").value = s.loan_rate;
+        $("sv-days").value = s.days;
+      } catch { /* 기본값 유지 */ }
+      calcRJ();
+      calcSV();
+    })();
+  </script>
+</body>
+</html>

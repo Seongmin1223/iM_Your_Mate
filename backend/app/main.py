@@ -42,6 +42,7 @@ from .schemas import (
 )
 from .session import MemorySessionStore, SessionState, SessionStore, SqliteSessionStore
 from .setup import install_setup_routes
+from .simulator import install_simulator_routes
 from .shop import ITEMS_BY_ID, SHOP_ITEMS, is_free_unlocked, total_leaves
 
 # 콘솔에서 LLM 호출 시간·실패 이유를 볼 수 있게 app 로거 출력
@@ -675,6 +676,7 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
         app, orchestrator=orchestrator, store=store,
         build_generator=build_generator, frontend_dir=FRONTEND_DIR,
     )
+    install_simulator_routes(app, frontend_dir=FRONTEND_DIR)
 
     if serve_frontend and FRONTEND_DIR.is_dir():
         app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
