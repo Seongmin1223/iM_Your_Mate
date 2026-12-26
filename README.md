@@ -85,7 +85,7 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 | 금융 지식 카드 | **17장** (`credit` 4 · `spending` 4 · `asset` 4 · `security` 4 · `daily_money` 1) |
 | Pre-fill 도구 | **10종** (`quick_transfer`, `money_request`, `moim_account`, `emergency_box_save`, `balance_fill`, `set_goal`, `oneshot_limit_check`, `jeonse_loan_apply`, `deposit_collateral_loan`, `fx_exchange`) |
 | 발표 당시 기준선 (`0963f2d`) | 자동화 테스트 **145건 통과** · 라이브 레드팀 **23개 시나리오 수행** |
-| 최신 브랜치 실측 (`feat/kkeokjeong-checklist-guardrail`) | 오프라인 pytest **`200 passed, 1 warning`** (22개 파일) · 코드 커버리지 **`91%`** (`3,965 stmts`) · 합성 평가셋 **`14 / 14 PASS`** (7건 사람 평가 병행) |
+| 최신 브랜치 실측 (`feat/kkeokjeong-checklist-guardrail`) | 오프라인 pytest **`200 passed, 1 warning`** (22개 파일) · 코드 커버리지 **`91%`** (`3,968 stmts`) · 합성 평가셋 **`14 / 14 PASS`** (7건 사람 평가 병행) |
 
 *코드 커버리지는 AI 답변 정확도·사용자 만족도와 별개 지표입니다. macOS·Linux 실기기 런처 기동과 실 API 키 온라인 점검은 추가 검증이 필요합니다.*
 
@@ -157,7 +157,8 @@ flowchart LR
 | [06. 개인정보 · L4 가드레일 · 보안](docs/06-privacy-guardrails.md) | [ADR-006. PII 마스킹 & 소득 비저장](docs/decisions/ADR-006.md) |
 | [07. Pre-fill & 은행 경계](docs/07-prefill.md) | [ADR-007. 금융 가입과 보상 분리](docs/decisions/ADR-007.md) |
 | [08. 검증 결과 & 문제 해결 사례](docs/08-validation.md) | [ADR-008. 계산 로직과 생성 분리](docs/decisions/ADR-008.md) |
-| [09. 구현 범위 & 한계](docs/09-limitations.md) | [CHANGELOG](CHANGELOG.md) · [CONTRIBUTING](CONTRIBUTING.md) |
+| [09. 구현 범위 · 한계](docs/09-limitations.md) | [ADR-009. iM꺽정 판정 차단 · OCR 분리](docs/decisions/ADR-009.md) |
+| [CHANGELOG](CHANGELOG.md) | [CONTRIBUTING](CONTRIBUTING.md) |
 
 ---
 
@@ -178,7 +179,7 @@ iM_Your_Mate/
 ├── START_WINDOWS.bat / START_MAC.command / start.sh   # OS별 원클릭 실행 진입점
 ├── scripts/bootstrap.py                               # 공통 환경 점검·.venv·포트 탐색·브라우저 오픈
 ├── .github/workflows/test.yml                         # 오프라인 pytest + 커버리지 CI (Python 3.10·3.12)
-├── docs/                                              # 기술 문서 01~09 & decisions/ADR-001~008
+├── docs/                                              # 기술 문서 01~09 & decisions/ADR-001~009
 ├── evaluation/                                        # 합성 평가셋 14건 · Mode A/B 비교 하니스 · 실행 결과
 ├── CHANGELOG.md · CONTRIBUTING.md · README.md
 ├── backend/
