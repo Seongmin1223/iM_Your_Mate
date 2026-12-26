@@ -32,6 +32,9 @@ from ..llm.demo import retry_turn
 from ..memory.notes import extract_income, extract_memory_drafts, upsert_memory_note
 from ..prefill.engine import build_prefill, infer_action_tool, refine_tool
 from ..products import compare as products
+from ..security_checklist import (
+    detect_lease_start, detect_verdict_question, is_active_checklist_turn, step_security_checklist,
+)
 from ..schemas import (
     SPECIALIST_DOMAINS, BridgeLine, ChatRequest, Comparison, Domain, HandoffContextItem,
     HandoffEvent, HandoffOffer, KnowledgeSource, MateTurn, MemoryNote, MemoryNoteDraft,
@@ -185,6 +188,12 @@ class Orchestrator:
         if state.mode != "specialist" or not text:
             return None
         explicit = wants_daily(text)
+        if not explicit and state.active_character == "kkeokjeong" and (
+            is_active_checklist_turn(state.security_checklist, text)
+            or detect_lease_start(text)
+            or detect_verdict_question(text)
+        ):
+            return None
         drifted = decision.domain == Domain.DAILY_MONEY or (
             decision.domain == Domain.SMALLTALK and not is_closing(text)
             and "term_explain" not in decision.risk_tags)
@@ -449,6 +458,10 @@ class Orchestrator:
                 if switch.reason == "direct" and not message:
                     situation = "entry"
             state.active_character = switch.to
+            if switch.to != "kkeokjeong":
+                state.security_checklist = None
+        if "fraud_damage" in decision.risk_tags:
+            state.security_checklist = None
 
         char = self.registry[state.active_character]
 
@@ -494,6 +507,17 @@ class Orchestrator:
         elif switch and switch.reason in ("accepted", "direct", "return") and decision.domain not in char.domains:
             # 전문 메이트로 넘어왔으면 그 메이트 영역 기준으로 답한다 (예: 'D 검사 끝, 다시 A')
             ctx.route = decision.model_copy(update={"domain": char.domains[0], "source": "carry"})
+
+        # iM꺽정 1단계 임대차 공적 체크리스트: 상태 전이는 결정론적으로 처리하고 Live/Demo 공통 지시 전달
+        sec_step = None
+        if (situation == "chat" and not offer and char.id == "kkeokjeong"
+                and "fraud_damage" not in decision.risk_tags):
+            state.security_checklist, sec_step = step_security_checklist(state.security_checklist, user_text)
+            if sec_step:
+                ctx.security_directive = sec_step.directive
+                ctx.security_demo_turn = sec_step.demo_turn
+                if ctx.route.domain != Domain.SECURITY:
+                    ctx.route = ctx.route.model_copy(update={"domain": Domain.SECURITY, "source": "forced"})
 
         # 핵심 시나리오 검증 금융 지식 팩 검색·주입 (경량 Mini-RAG)
         cards = retrieve_knowledge(
@@ -544,6 +568,8 @@ class Orchestrator:
         if error:
             notes.append(f"LLM 오류로 목업 응답 사용: {error}")
         turn = guarded.turn
+        if sec_step and sec_step.checklist_add and not turn.checklist_add:
+            turn.checklist_add = sec_step.checklist_add
         if comparison:
             notes += products.enforce_numbers(turn, comparison)
         # 트리거 레이어 ①: 대화 맥락에 맞는 '때 되면 알려줄까?' 구독 제안 (1탭 행동이 있는 종류만)

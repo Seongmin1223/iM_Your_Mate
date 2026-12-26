@@ -296,7 +296,8 @@ class DemoGenerator:
         turn = self._pick(ctx).model_copy(deep=True)
         if ctx.handoff_from and ctx.intro_hint and ctx.situation == "chat":
             narr, intro = _line(ctx.intro_hint)
-            turn.reply_bubbles = [intro, turn.reply_bubbles[-1]]   # 인사 + 본론(마지막 말풍선)
+            body = " ".join(turn.reply_bubbles) if ctx.security_demo_turn is not None else turn.reply_bubbles[-1]
+            turn.reply_bubbles = [intro, body]   # 인사 + 본론 (체크리스트·판정 차단은 1차 고지 보존)
             turn.action_narration = narr or turn.action_narration
         return turn
 
@@ -321,6 +322,9 @@ class DemoGenerator:
             _, offer = _line(ctx.offer_hint or "")
             sticker = URGENT_STICKER[c.id] if ctx.offer_urgent else c.default_sticker
             return MateTurn(action_narration=narr, sticker_id=sticker, reply_bubbles=[empathy, offer])
+
+        if ctx.security_demo_turn is not None:
+            return ctx.security_demo_turn
 
         # 본인 전문 영역 (전문 모드이거나, 일상 메이트가 마침 그 영역 담당일 때)
         if ctx.in_own_area:

@@ -56,6 +56,8 @@ class SessionState:
     prefill_drafts: dict[str, dict[str, Any]] = field(default_factory=dict)
     # L5 보이는 기억 노트: 대화 원문(history)과 물리적으로 분리된 추상화 특징 (상한 12개)
     memory_notes: list[MemoryNote] = field(default_factory=list)
+    # iM꺽정 1단계 임대차 공적 체크리스트 진행 상태 (활성 중에만 보관)
+    security_checklist: dict[str, Any] | None = None
     chemi: dict[str, int] = field(default_factory=lambda: {c: 0 for c in CHARACTER_IDS})
     pending_offer: PendingOffer | None = None
     # 거절·무시한 영역은 이 턴 번호까지 다시 권하지 않는다
@@ -112,6 +114,7 @@ class SessionState:
         self.mode = "daily"
         self.active_character = self.daily_mate
         self.task_turns = 0
+        self.security_checklist = None
 
     def add_chemi(self, character: str, delta: int) -> None:
         # 다크패턴 방지: 호감도는 절대 음수로 감점하지 않는다
@@ -155,6 +158,7 @@ class SessionState:
             "journeys": self.journeys,
             "prefill_drafts": self.prefill_drafts,
             "memory_notes": [n.model_dump() for n in self.memory_notes],
+            "security_checklist": self.security_checklist,
             "chemi": self.chemi,
             "pending_offer": None if p is None else {
                 "offer": p.offer.model_dump(), "domain": p.domain.value,
@@ -196,6 +200,7 @@ class SessionState:
             journeys={str(k): int(v) for k, v in d.get("journeys", {}).items()},
             prefill_drafts=dict(d.get("prefill_drafts", {})),
             memory_notes=[MemoryNote.model_validate(n) for n in d.get("memory_notes", [])],
+            security_checklist=dict(d["security_checklist"]) if isinstance(d.get("security_checklist"), dict) else None,
             chemi={**{c: 0 for c in CHARACTER_IDS}, **d.get("chemi", {})},
             pending_offer=None if not p else PendingOffer(
                 offer=HandoffOffer.model_validate(p["offer"]), domain=Domain(p["domain"]),

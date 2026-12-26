@@ -32,6 +32,8 @@ class TurnContext:
     memory_notes: list[MemoryNote] = field(default_factory=list)
     knowledge_blocks: list[str] = field(default_factory=list)
     chemi_score: int = 0
+    security_directive: str | None = None
+    security_demo_turn: MateTurn | None = None
 
     @property
     def in_own_area(self) -> bool:

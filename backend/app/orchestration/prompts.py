@@ -103,6 +103,8 @@ def build_system_prompt(ctx: TurnContext) -> str:
         )
     if ctx.checklist:
         parts.append("[사용자 체크리스트에 이미 있는 항목]\n" + "\n".join(f"- {i}" for i in ctx.checklist[-5:]))
+    if ctx.security_directive:
+        parts.append(ctx.security_directive)
     block = _situation_block(ctx)
     if block:
         parts.append(block)

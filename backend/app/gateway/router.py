@@ -39,7 +39,7 @@ KEYWORDS: dict[str, tuple[Domain, float]] = {
     "펀드": (D.ASSET, 3), "etf": (D.ASSET, 3), "목돈": (D.ASSET, 3), "예금": (D.ASSET, 2), "해지": (D.ASSET, 2),
     "만기": (D.ASSET, 2), "연금": (D.ASSET, 2), "보험": (D.ASSET, 2), "파킹": (D.ASSET, 2), "저축": (D.ASSET, 2),
     # D 계약 검증·사기 방어·보안
-    "전세사기": (D.SECURITY, 5), "보이스피싱": (D.SECURITY, 4), "명의도용": (D.SECURITY, 4), "근로계약": (D.SECURITY, 3),
+    "전세사기": (D.SECURITY, 5), "보이스피싱": (D.SECURITY, 4), "명의도용": (D.SECURITY, 4), "임대차": (D.SECURITY, 3), "근로계약": (D.SECURITY, 3),
     "연봉계약": (D.SECURITY, 3), "보증보험": (D.SECURITY, 3), "안전계좌": (D.SECURITY, 4), "대포통장": (D.SECURITY, 4),
     "지연이체": (D.SECURITY, 3), "이체한도": (D.SECURITY, 2), "확정일자": (D.SECURITY, 2), "전입신고": (D.SECURITY, 2),
     "계약서": (D.SECURITY, 3), "스미싱": (D.SECURITY, 4), "피싱": (D.SECURITY, 4), "특약": (D.SECURITY, 3),
