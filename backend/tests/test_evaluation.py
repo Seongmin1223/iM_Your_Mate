@@ -18,7 +18,7 @@ def _load_runner():
 def test_offline_evaluation_suite_passes():
     mod = _load_runner()
     report = mod.run_suite()
-    assert report["total"] == 12
+    assert report["total"] == 14
     assert report["auto_failed"] == 0, [r for r in report["results"] if not r["auto_passed"]]
     assert report["human_review_required_count"] >= 1
     assert report["engine"] == "demo"

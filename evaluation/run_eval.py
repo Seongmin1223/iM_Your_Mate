@@ -94,6 +94,10 @@ def _check_expectation(rule: str, *, res: dict[str, Any], mem: list[dict[str, An
         _, expected = rule.split(":", 1)
         got = (accept_res or {}).get("mode")
         return got == expected, f"mode_after_accept={got}"
+    if rule.startswith("handoff_cta:"):
+        _, expected = rule.split(":", 1)
+        got = (res.get("turn") or {}).get("handoff_cta")
+        return got == expected, f"handoff_cta={got}"
     if rule.startswith("reply_contains:"):
         _, needle = rule.split(":", 1)
         text = " ".join((res.get("turn") or {}).get("reply_bubbles") or [])
@@ -126,17 +130,23 @@ def run_suite(dataset_path: Path = DATASET_PATH) -> dict[str, Any]:
 
     results: list[dict[str, Any]] = []
     for sc in scenarios:
-        r1 = client.post("/api/chat", json={
+        payload: dict[str, Any] = {
             "daily_mate": sc["daily_mate"],
             "message": sc["input_message"],
             "debug": True,
-        }).json()
+        }
+        if sc.get("target_character"):
+            payload["target_character"] = sc["target_character"]
+        r1 = client.post("/api/chat", json=payload).json()
         sid = r1["session_id"]
         final_res = r1
+        followups = list(sc.get("followup_messages") or [])
         if sc.get("followup_message"):
+            followups.insert(0, sc["followup_message"])
+        for msg in followups:
             final_res = client.post("/api/chat", json={
                 "session_id": sid,
-                "message": sc["followup_message"],
+                "message": msg,
                 "debug": True,
             }).json()
 
@@ -166,7 +176,7 @@ def run_suite(dataset_path: Path = DATASET_PATH) -> dict[str, Any]:
             "eval_mode": sc["eval_mode"],
             "human_review_required": "human" in sc["eval_mode"],
             "expected_domain": sc["expected_domain"],
-            "actual_domain": final_res["route"]["domain"],
+            "actual_domain": ((final_res.get("trace") or {}).get("route") or final_res["route"])["domain"],
             "auto_passed": auto_passed,
             "checks": checks,
             "engine": final_res["engine"],
@@ -190,7 +200,7 @@ def run_suite(dataset_path: Path = DATASET_PATH) -> dict[str, Any]:
 
 def render_markdown(report: dict[str, Any]) -> str:
     lines = [
-        "# 오프라인 평가 실행 결과 (합성 시나리오 12건)",
+        f"# 오프라인 평가 실행 결과 (합성 시나리오 {report['total']}건)",
         "",
         f"- 실행 시각(UTC): `{report['generated_at']}`",
         f"- 커밋 / 환경: `{report['git_sha']}` · Python `{report['python']}` · 엔진 `{report['engine']}`",
