@@ -129,9 +129,11 @@ def test_fraud_damage_offtopic_exit_and_reset_preempt_checklist():
 
 def test_non_lease_flows_and_unified_mode_and_legacy_session_compat():
     client = _client()
-    # 근로계약·피싱·보안 프리셋은 임대차 체크리스트로 들어가지 않음
+    # 근로계약·피싱·보안 프리셋은 임대차 체크리스트로 들어가지 않음 (단, 직접 판정 질문은 여전히 차단)
     r_labor = _chat(client, None, "첫 출근 근로계약서 확인해줘", target_character="kkeokjeong")
     assert "1/3" not in " ".join(r_labor["turn"]["reply_bubbles"])
+    r_labor_v = _chat(client, None, "근로계약서인데 이 특약 계약해도 돼?", target_character="kkeokjeong")
+    assert "단정할 수 없네" in " ".join(r_labor_v["turn"]["reply_bubbles"])
     r_sec = _chat(client, None, "안심 보안 프리셋 설정해줘", target_character="kkeokjeong")
     assert "1/3" not in " ".join(r_sec["turn"]["reply_bubbles"])
 

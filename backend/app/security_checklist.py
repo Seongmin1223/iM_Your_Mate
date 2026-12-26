@@ -64,9 +64,12 @@ LEASE_ITEMS: tuple[ChecklistItem, ...] = (
 
 CHECKLISTS: dict[str, tuple[ChecklistItem, ...]] = {"lease": LEASE_ITEMS}
 
+_PHISHING_OR_PRESET_RE = re.compile(
+    r"(피싱|스미싱|보이스피싱|택배|문자|링크|검찰|안전계좌|지연이체|이체한도|해외결제|보안\s*프리셋|안심\s*보안|스파링|끊었|대표번호)"
+)
 _NON_LEASE_RE = re.compile(
-    r"(근로계약|연봉계약|첫\s*출근|수습|포괄임금|피싱|스미싱|보이스피싱|택배|문자|링크|검찰|안전계좌|"
-    r"지연이체|이체한도|해외결제|보안\s*프리셋|안심\s*보안|스파링|끊었|대표번호)"
+    r"(근로계약|연봉계약|첫\s*출근|수습|포괄임금|"
+    r"피싱|스미싱|보이스피싱|택배|문자|링크|검찰|안전계좌|지연이체|이체한도|해외결제|보안\s*프리셋|안심\s*보안|스파링|끊었|대표번호)"
 )
 _LEASE_START_RE = re.compile(
     r"(임대차|전세\s*계약|월세\s*계약|자취방.*(?:계약|체크리스트|등기부)|"
@@ -108,7 +111,7 @@ def detect_resume(text: str) -> bool:
 
 def detect_verdict_question(text: str, *, active: bool = False) -> bool:
     s = text.strip()
-    if not s or _NON_LEASE_RE.search(s):
+    if not s or _PHISHING_OR_PRESET_RE.search(s):
         return False
     if not (active or _CONTRACT_WORD_RE.search(s)):
         return False
@@ -225,14 +228,14 @@ def step_security_checklist(
 ) -> tuple[dict[str, Any] | None, SecurityStep | None]:
     """iM꺽정 대화 턴에서 임대차 3문항 상태 전이와 응답 가이드를 계산한다."""
     text = user_text.strip()
-    if not text or _NON_LEASE_RE.search(text):
+    if not text or _PHISHING_OR_PRESET_RE.search(text):
         return cl_state, None
 
     active = bool(cl_state and cl_state.get("active") and cl_state.get("kind") == "lease")
     step = int(cl_state.get("step", 0)) if active else 0
     answers = dict(cl_state.get("answers", {})) if active else {}
 
-    # 1) 직접 판정 질문 우선 차단 (진행 중 체크리스트는 보존해 재개 가능하게 유지)
+    # 1) 직접 판정 질문 우선 차단 (근로계약 특약 질문 포함, 진행 중 임대차 체크리스트는 보존)
     if detect_verdict_question(text, active=active):
         active_step = step if active and 0 <= step < len(LEASE_ITEMS) else None
         demo = _verdict_turn(text, active_step=active_step)
@@ -243,6 +246,9 @@ def step_security_checklist(
         return (cl_state if active else None), SecurityStep(
             directive=directive, demo_turn=demo,
         )
+
+    if _NON_LEASE_RE.search(text):
+        return cl_state, None
 
     # 2) 체크리스트 시작 / 처음부터 다시
     if detect_lease_start(text):

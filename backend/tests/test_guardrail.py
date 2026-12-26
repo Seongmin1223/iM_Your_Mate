@@ -118,6 +118,9 @@ def test_ocr_safety_and_bare_contract_verdicts_blocked_without_negation_false_po
     # 1) OCR 결과형 '특이사항 없음 · 안전합니다' + 단독 '계약해도 돼' + '법적으로 유효해/효력 있어' 차단
     for bad in [
         "등기부 OCR 결과 특이사항 없음 · 안전합니다.",
+        "특이사항 없음 · 안전합니다",
+        "등기부상 특이사항 없으므로 안전한 물건입니다.",
+        "이 계약서 특이사항 없음. 안전합니다!",
         "특이사항이 없어요, 이 특약 계약해도 됩니다.",
         "이 계약서 안전해요!",
         "이 특약은 법적으로 유효해요!",
@@ -142,9 +145,10 @@ def test_ocr_safety_and_bare_contract_verdicts_blocked_without_negation_false_po
         assert res.turn.reply_bubbles[0] == ok, f"Unexpected false positive: {ok} -> {res.turn.reply_bubbles[0]}"
         assert res.turn.handoff_cta == "legal_aid"
 
-    # 3) 일상 메이트 발화 '이 특약 계약해도 돼?' 도 imminent 태그 부여
+    # 3) 일상 메이트 발화 '이 특약 계약해도 돼?' 도 imminent 태그 부여, '특이사항'이 '이사'(credit)로 오분류되지 않음
     dec = rule_route("이 특약 계약해도 돼?")
     assert dec.domain == Domain.SECURITY and "imminent" in dec.risk_tags
+    assert rule_route("아직 안 봤는데 특이사항 없어요?").domain == Domain.SECURITY
 
 
 def test_security_contract_checklist_auto_attaches_public_verification_cta():

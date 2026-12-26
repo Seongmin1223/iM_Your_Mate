@@ -42,7 +42,7 @@ KEYWORDS: dict[str, tuple[Domain, float]] = {
     "전세사기": (D.SECURITY, 5), "보이스피싱": (D.SECURITY, 4), "명의도용": (D.SECURITY, 4), "임대차": (D.SECURITY, 3), "근로계약": (D.SECURITY, 3),
     "연봉계약": (D.SECURITY, 3), "보증보험": (D.SECURITY, 3), "안전계좌": (D.SECURITY, 4), "대포통장": (D.SECURITY, 4),
     "지연이체": (D.SECURITY, 3), "이체한도": (D.SECURITY, 2), "확정일자": (D.SECURITY, 2), "전입신고": (D.SECURITY, 2),
-    "계약서": (D.SECURITY, 3), "스미싱": (D.SECURITY, 4), "피싱": (D.SECURITY, 4), "특약": (D.SECURITY, 3),
+    "계약서": (D.SECURITY, 3), "특이사항": (D.SECURITY, 3), "스미싱": (D.SECURITY, 4), "피싱": (D.SECURITY, 4), "특약": (D.SECURITY, 3),
     "근저당": (D.SECURITY, 3), "사기": (D.SECURITY, 3), "검찰": (D.SECURITY, 3), "해킹": (D.SECURITY, 3),
     "등기부": (D.SECURITY, 2), "집주인": (D.SECURITY, 2), "임대인": (D.SECURITY, 2), "금감원": (D.SECURITY, 2),
     "원격": (D.SECURITY, 2), "수상한": (D.SECURITY, 2), "의심": (D.SECURITY, 2), "가계약금": (D.SECURITY, 2),
