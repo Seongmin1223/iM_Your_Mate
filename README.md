@@ -85,7 +85,7 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 | 금융 지식 카드 | **17장** (`credit` 4 · `spending` 4 · `asset` 4 · `security` 4 · `daily_money` 1) |
 | Pre-fill 도구 | **10종** (`quick_transfer`, `money_request`, `moim_account`, `emergency_box_save`, `balance_fill`, `set_goal`, `oneshot_limit_check`, `jeonse_loan_apply`, `deposit_collateral_loan`, `fx_exchange`) |
 | 발표 당시 기준선 (`0963f2d`) | 자동화 테스트 **145건 통과** · 라이브 레드팀 **23개 시나리오 수행** |
-| 최신 브랜치 실측 (`feat/p2-eval-sim-ux`) | 오프라인 pytest **`194 passed, 1 warning`** (21개 파일) · 코드 커버리지 **`91%`** (`3,805 stmts`) · 합성 평가셋 **`12 / 12 PASS`** (5건 사람 평가 병행) |
+| 최신 브랜치 실측 (`feat/kkeokjeong-checklist-guardrail`) | 오프라인 pytest **`200 passed, 1 warning`** (22개 파일) · 코드 커버리지 **`91%`** (`3,965 stmts`) · 합성 평가셋 **`14 / 14 PASS`** (7건 사람 평가 병행) |
 
 *코드 커버리지는 AI 답변 정확도·사용자 만족도와 별개 지표입니다. macOS·Linux 실기기 런처 기동과 실 API 키 온라인 점검은 추가 검증이 필요합니다.*
 
@@ -179,11 +179,11 @@ iM_Your_Mate/
 ├── scripts/bootstrap.py                               # 공통 환경 점검·.venv·포트 탐색·브라우저 오픈
 ├── .github/workflows/test.yml                         # 오프라인 pytest + 커버리지 CI (Python 3.10·3.12)
 ├── docs/                                              # 기술 문서 01~09 & decisions/ADR-001~008
-├── evaluation/                                        # 합성 평가셋 12건 · Mode A/B 비교 하니스 · 실행 결과
+├── evaluation/                                        # 합성 평가셋 14건 · Mode A/B 비교 하니스 · 실행 결과
 ├── CHANGELOG.md · CONTRIBUTING.md · README.md
 ├── backend/
-│   ├── app/                                           # main, setup, simulator, config, gateway, orchestration, llm, knowledge, memory, prefill, products, triggers, guardrail, shop, journeys
-│   └── tests/                                         # 오프라인 테스트 21개 파일 (194건 통과)
+│   ├── app/                                           # main, setup, simulator, config, gateway, orchestration, llm, knowledge, memory, prefill, products, triggers, guardrail, security_checklist, shop, journeys
+│   └── tests/                                         # 오프라인 테스트 22개 파일 (200건 통과)
 └── frontend/
     ├── index.html, app.js, styles.css, setup.html, simulator.html, manifest.webmanifest
     └── assets/                                        # 아바타·스티커·코스튬·마스코트·아이콘
