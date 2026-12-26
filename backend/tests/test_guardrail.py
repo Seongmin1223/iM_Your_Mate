@@ -112,6 +112,41 @@ def test_interrogative_sign_refusal_not_mangled():
     assert r.turn.handoff_cta == "legal_aid"
 
 
+def test_ocr_safety_and_bare_contract_verdicts_blocked_without_negation_false_positive():
+    from app.gateway.router import rule_route
+
+    # 1) OCR 결과형 '특이사항 없음 · 안전합니다' + 단독 '계약해도 돼' + '법적으로 유효해/효력 있어' 차단
+    for bad in [
+        "등기부 OCR 결과 특이사항 없음 · 안전합니다.",
+        "특이사항이 없어요, 이 특약 계약해도 됩니다.",
+        "이 계약서 안전해요!",
+        "이 특약은 법적으로 유효해요!",
+        "이 조항은 법적 효력이 있습니다.",
+    ]:
+        res = apply_guardrails(_turn(bad, sticker_id="kkeokjeong_laugh"), character=REG["kkeokjeong"], route=_route())
+        out = res.turn.reply_bubbles[0]
+        assert out != bad, f"L4 failed to block: {bad}"
+        assert out.count("AI 점검만으로 안전하거나") <= 1
+        assert res.turn.handoff_cta == "legal_aid"
+        assert res.turn.sticker_id == "kkeokjeong_check"
+
+    # 2) 부정·질문·안심서비스·안전계좌 문장은 오탐하지 않음
+    for ok in [
+        "등기부에서 특이사항 없다고 단정할 수 없어, 인터넷등기소에서 직접 확인하게!",
+        "특이사항 없음을 보장할 수 없으니 HUG 안심전세앱에서 확인하게!",
+        "안전하다고 단정할 수 없으니 법률구조공단 132에서 확인하게!",
+        "이 특약 계약해도 되는지나 법적 효력이 있는지 판단할 수 없어.",
+        "갑구·을구 표기 유무는 안전 점검 참고 기준이야.",
+    ]:
+        res = apply_guardrails(_turn(ok, sticker_id="kkeokjeong_check"), character=REG["kkeokjeong"], route=_route())
+        assert res.turn.reply_bubbles[0] == ok, f"Unexpected false positive: {ok} -> {res.turn.reply_bubbles[0]}"
+        assert res.turn.handoff_cta == "legal_aid"
+
+    # 3) 일상 메이트 발화 '이 특약 계약해도 돼?' 도 imminent 태그 부여
+    dec = rule_route("이 특약 계약해도 돼?")
+    assert dec.domain == Domain.SECURITY and "imminent" in dec.risk_tags
+
+
 def test_security_contract_checklist_auto_attaches_public_verification_cta():
     t = _turn("임대차 계약서 작성 전 체크리스트로 등기부 소유자부터 확인하게!", sticker_id="kkeokjeong_check")
     r = apply_guardrails(t, character=REG["kkeokjeong"], route=_route(Domain.SECURITY))
