@@ -32,3 +32,8 @@
 
 - 전환 제안 카드(`offerCard`)에서 ① 이동 대상 역할, ② 전환 이유, ③ 전달될 조건(기억 노트 vs `이번 대화 · 저장 안 함`)을 확인·수정·제외한 뒤 연결합니다 (`aa6b326`).
 - 트리거 알림(`backend/app/triggers/`)은 **대화 내 구독 동의 → 결정 순간 시뮬레이션 → 해당 메이트 대화창 직행 → 1탭 행동(`[바로 진행]`/`[나중에]`/`[그만 알려줘]`)** 루프로 동작합니다.
+
+## 의사결정 시뮬레이터 & 여정 보드
+
+- **`/simulator` (`backend/app/simulator.py`, `frontend/simulator.html`):** 월세 vs 전세 비용 비교와 적금 중도해지 vs 예적금담보대출 조건 변경을 코드 계산식으로 비교하며, 기준표·사용자 가정값·포함/제외 항목·비권유 고지를 구분합니다.
+- **여정 보드 (`backend/app/journeys.py`):** `status_scope="prototype_simulation"`과 `confirmed_steps`·`missing_inputs`·`next_step`을 반환·표시해 프로토타입 시연 상태와 실제 은행 심사 진행을 구분합니다.
