@@ -69,8 +69,10 @@ class Settings:
 
     # L2 라우팅: 이 신뢰도 이상일 때만 담당 캐릭터로 자동 전환
     handoff_threshold: float = 0.6
-    # 제안을 거절·무시한 영역은 이 턴 수 동안 다시 권하지 않음
+    # 제안을 거절·무시한 영역은 이 턴 수 동안 다시 권하지 않음 (전문 메이트 전환 전용)
     offer_cooldown_turns: int = 10
+    # 알림 구독 제안 거절·구독 중단 후 동일 알림 유형 재제안을 유예하는 대화 턴 수 (전환 쿨다운과 별도)
+    trigger_reoffer_cooldown_turns: int = 6
     # 실제 LLM일 때 분류 방식: always(매 턴 LLM, 룰은 안전장치) | fallback(룰이 애매할 때만 LLM)
     classify_mode: ClassifyMode = "always"
     # fallback 모드에서 룰 신뢰도가 이보다 낮으면 LLM 분류기로 보정
@@ -141,6 +143,7 @@ class Settings:
             llm_timeout_sec=float(e.get("LLM_TIMEOUT_SEC", "25")),
             handoff_threshold=float(e.get("HANDOFF_THRESHOLD", "0.6")),
             offer_cooldown_turns=int(e.get("OFFER_COOLDOWN_TURNS", "10")),
+            trigger_reoffer_cooldown_turns=max(0, int(e.get("TRIGGER_REOFFER_COOLDOWN_TURNS", "6"))),
             typing_min_ms=int(e.get("TYPING_MIN_MS", "700")),
             typing_ms_per_char=int(e.get("TYPING_MS_PER_CHAR", "25")),
             typing_max_ms=int(e.get("TYPING_MAX_MS", "2200")),

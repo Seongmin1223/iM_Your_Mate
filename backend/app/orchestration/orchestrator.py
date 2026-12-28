@@ -152,7 +152,7 @@ class Orchestrator:
         self.generator = generator
         self.fallback = fallback
         self.rng = rng or random.Random()
-        self.triggers = TriggerEngine(registry)
+        self.triggers = TriggerEngine(registry, reoffer_cooldown_turns=settings.trigger_reoffer_cooldown_turns)
 
     # ---------- 판단 ----------
 
@@ -280,17 +280,17 @@ class Orchestrator:
         label = {"proceed": "바로 진행", "later": "나중에", "stop": "그만 알려줘"}[req.notification_action]  # type: ignore[index]
         state.history.append(Message(role="user", text=label))
         await send("typing", {"character": n.owner})
-        turn = self.triggers.handle_action(state, n.id, req.notification_action)  # type: ignore[arg-type]
-        if turn.tool_call and turn.tool_call.prefill is None:
-            turn.tool_call.prefill = build_prefill(
-                turn.tool_call.name, memory_notes=state.memory_notes, slots=n.slots,
-            )
         today = today_kst()
         before_left = quota_left(state, self.settings, today=today)
         token_cost, token_label = estimate_turn_tokens(
             domain=Domain.SMALLTALK, situation="chat", notification_action=req.notification_action,
         )
         state.record_turn(today, tokens=token_cost)
+        turn = self.triggers.handle_action(state, n.id, req.notification_action)  # type: ignore[arg-type]
+        if turn.tool_call and turn.tool_call.prefill is None:
+            turn.tool_call.prefill = build_prefill(
+                turn.tool_call.name, memory_notes=state.memory_notes, slots=n.slots,
+            )
         route_dec = RouteDecision(domain=Domain.SMALLTALK, confidence=1.0, source="forced")
         trace = (
             ProcessingTrace(

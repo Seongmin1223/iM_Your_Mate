@@ -5,10 +5,12 @@
 ③ 캐릭터 매핑         구독을 제안한 캐릭터가 알림 발송 주체
 ⑥ 대화창 직행·1탭 실행 open → handle_action(proceed / later / stop)
 
-문구는 전부 catalog.yaml 의 캐릭터별 템플릿 + 슬롯 치환이다 (금융 연결 문구는 LLM 을 거치지 않는다).
+문구는 전부 catalog.yaml 의 사전 정의된 캐릭터별 고정 템플릿 + 슬롯 치환이다
+(금융 연결 문구는 LLM 자유 생성을 거치지 않으며, 상용화 시 상품·준법 부서 심의가 필요하다).
 """
 from __future__ import annotations
 
+import re
 import time
 import uuid
 from dataclasses import dataclass
@@ -21,6 +23,17 @@ from ..schemas import MateTurn, Notification, Subscription, SubscriptionOffer, T
 from ..session import Message, SessionState
 
 CATALOG_PATH = Path(__file__).parent / "catalog.yaml"
+
+_RESUBSCRIBE_RE = re.compile(
+    r"(다시\s*(알려\s*줘|알려\s*줄|알림|구독|받아|받을|켜\s*줘|설정|신청)|"
+    r"알림\s*(다시|재구독|켜\s*줘|받을래|신청|설정|해\s*줘)|재구독)"
+)
+_RESUBSCRIBE_NEG_RE = re.compile(r"(안\s*받|싫|끄|꺼|중단|해제|보내지\s*마|그만|안\s*할)")
+
+
+def is_explicit_resubscribe(text: str) -> bool:
+    """고객이 유예 중에도 알림 재구독·재알림 설정을 명시적으로 요청했는지 판별한다."""
+    return bool(text and _RESUBSCRIBE_RE.search(text) and not _RESUBSCRIBE_NEG_RE.search(text))
 
 
 class _Slots(dict):
@@ -80,17 +93,26 @@ def load_catalog() -> tuple[dict[str, Kind], dict[str, dict[str, str]]]:
 
 
 class TriggerEngine:
-    def __init__(self, registry: CharacterRegistry) -> None:
+    def __init__(self, registry: CharacterRegistry, reoffer_cooldown_turns: int = 6) -> None:
         self.registry = registry
+        self.reoffer_cooldown_turns = max(0, int(reoffer_cooldown_turns))
         self.kinds, self.replies = load_catalog()
 
     # ---------- ① 대화 내 구독 ----------
 
     def detect_offer(self, state: SessionState, text: str, character: Character) -> SubscriptionOffer | None:
-        """이 대화에서 '때 되면 알려줄까?'를 제안할 구독이 있는지. 이미 구독·거절한 종류는 다시 묻지 않는다."""
-        taken = {s.kind for s in state.subscriptions} | set(state.declined_kinds)
+        """이 대화에서 구독 의사를 물을 알림 종류가 있는지 확인한다.
+
+        - 이미 구독 중인 종류는 다시 제안하지 않는다.
+        - 거절·중단 후 유예 중인 종류는 자동 재제안을 제한하되, 고객이 명시적으로 재구독을 요청하면 다시 제안한다.
+        - 유예기간이 지나더라도 자동으로 구독되거나 발송되지 않고, 관련 상황이 다시 발생했을 때만 구독 의사를 묻는다.
+        """
+        subscribed = {s.kind for s in state.subscriptions}
+        explicit = is_explicit_resubscribe(text)
         for kind in self.kinds.values():
-            if kind.id in taken or not kind.matches(text):
+            if kind.id in subscribed or not kind.matches(text):
+                continue
+            if not explicit and state.trigger_suppressed(kind.id):
                 continue
             return SubscriptionOffer(kind=kind.id, title=kind.title,
                                      question=kind.voice(kind.offer, character.id),
@@ -105,6 +127,7 @@ class TriggerEngine:
         sub = Subscription(id=uuid.uuid4().hex[:10], kind=offer.kind, title=offer.title, owner=offer.owner,
                            memo=memo, created_turn=state.turns_used)
         state.subscriptions.append(sub)
+        state.clear_trigger_cooldown(offer.kind)
         state.pending_subscription = None
         reply = self._reply("accepted", offer.owner)
         state.history.append(Message(role="mate", text=reply, character=offer.owner))
@@ -112,12 +135,16 @@ class TriggerEngine:
 
     def decline(self, state: SessionState) -> None:
         if state.pending_subscription:
-            state.declined_kinds.append(state.pending_subscription.kind)
+            state.suppress_trigger(state.pending_subscription.kind, self.reoffer_cooldown_turns)
             state.pending_subscription = None
 
-    def unsubscribe(self, state: SessionState, sub_id: str | None = None) -> int:
+    def unsubscribe(self, state: SessionState, sub_id: str | None = None, *, apply_cooldown: bool = False) -> int:
         before = len(state.subscriptions)
+        removed_kinds = [s.kind for s in state.subscriptions if sub_id is None or s.id == sub_id]
         state.subscriptions = [s for s in state.subscriptions if sub_id is not None and s.id != sub_id]
+        if apply_cooldown and sub_id is not None:
+            for kind in removed_kinds:
+                state.suppress_trigger(kind, self.reoffer_cooldown_turns)
         return before - len(state.subscriptions)
 
     # ---------- ② 결정 순간 (시연용 상황 발생) ----------
@@ -181,7 +208,9 @@ class TriggerEngine:
         else:  # stop
             n.status = "stopped"
             if sub:
-                self.unsubscribe(state, sub.id)
+                self.unsubscribe(state, sub.id, apply_cooldown=True)
+            else:
+                state.suppress_trigger(n.kind, self.reoffer_cooldown_turns)
             turn = MateTurn(sticker_id=owner.default_sticker, reply_bubbles=[self._reply("stop", n.owner)])
         state.history.append(Message(role="mate", text=" ".join(turn.reply_bubbles), character=n.owner))
         return turn

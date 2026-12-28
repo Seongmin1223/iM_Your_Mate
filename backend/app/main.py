@@ -619,16 +619,17 @@ def create_app(settings: Settings | None = None, generator: TurnGenerator | None
     @app.delete("/api/sessions/{session_id}/subscriptions/{sub_id}")
     async def delete_subscription(session_id: str, sub_id: str) -> dict:
         state = must_get(session_id)
-        removed = triggers.unsubscribe(state, sub_id)
+        removed = triggers.unsubscribe(state, sub_id, apply_cooldown=True)
         store.save(state)
         return {"removed": removed}
 
     @app.delete("/api/sessions/{session_id}/subscriptions")
     async def reset_subscriptions(session_id: str) -> dict:
-        """기억 통제권: 대화로 만든 알림 구독을 한 번에 초기화 (거절 기록도 지워 다시 제안받을 수 있음)."""
+        """기억 통제권: 대화로 만든 알림 구독을 한 번에 초기화 (거절·유예 기록도 지워 다시 제안받을 수 있음)."""
         state = must_get(session_id)
         removed = triggers.unsubscribe(state, None)
         state.declined_kinds = []
+        state.trigger_cooldown_until = {}
         store.save(state)
         return {"removed": removed}
 

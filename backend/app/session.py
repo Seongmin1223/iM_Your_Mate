@@ -81,11 +81,13 @@ class SessionState:
     equipped_costume: str = ""
     equipped_costumes: dict[str, str] = field(default_factory=dict)  # 캐릭터별 개별 코스튬 장착
     mascot_mode: bool = False                                       # 원래 마스코트화 16종 토글 (Lv.1~ 무료)
-    # 트리거 레이어: 대화 중 동의한 구독, 발생한 알림, 아직 답하지 않은 구독 제안, 거절한 구독 종류
+    # 트리거 레이어: 대화 중 동의한 구독, 발생한 알림, 아직 답하지 않은 구독 제안, 거절·중단 유예 상태
     subscriptions: list[Subscription] = field(default_factory=list)
     notifications: list[Notification] = field(default_factory=list)
     pending_subscription: SubscriptionOffer | None = None
     declined_kinds: list[str] = field(default_factory=list)
+    # 알림 종류별 재제안 유예 종료 턴 번호 (turns_used 가 이 값에 도달하기 전까지 자동 재제안 제한)
+    trigger_cooldown_until: dict[str, int] = field(default_factory=dict)
 
     def context(self) -> list[Message]:
         """마지막 '새 대화' 구분선 이후 메시지 = LLM 이 참고하는 맥락."""
@@ -125,6 +127,19 @@ class SessionState:
 
     def suppress(self, domain: Domain, turns: int) -> None:
         self.declined_until[domain.value] = self.turns_used + turns
+
+    def trigger_suppressed(self, kind: str) -> bool:
+        return self.trigger_cooldown_until.get(kind, -1) > self.turns_used
+
+    def suppress_trigger(self, kind: str, turns: int) -> None:
+        if turns > 0:
+            self.trigger_cooldown_until[kind] = self.turns_used + turns
+        if kind not in self.declined_kinds:
+            self.declined_kinds.append(kind)
+
+    def clear_trigger_cooldown(self, kind: str) -> None:
+        self.trigger_cooldown_until.pop(kind, None)
+        self.declined_kinds = [k for k in self.declined_kinds if k != kind]
 
     def sync_quota_day(self, today: str) -> None:
         """KST 날짜가 바뀌면 일일 토큰·공유 카운터를 초기화한다."""
@@ -184,11 +199,20 @@ class SessionState:
             "notifications": [n.model_dump() for n in self.notifications[-50:]],
             "pending_subscription": self.pending_subscription.model_dump() if self.pending_subscription else None,
             "declined_kinds": self.declined_kinds,
+            "trigger_cooldown_until": self.trigger_cooldown_until,
         }
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "SessionState":
         p = d.get("pending_offer")
+        base_turns = int(d.get("turns_used", 0))
+        declined_kinds = list(d.get("declined_kinds", []))
+        raw_tc = d.get("trigger_cooldown_until")
+        if isinstance(raw_tc, dict):
+            trigger_cooldown_until = {str(k): int(v) for k, v in raw_tc.items()}
+        else:
+            # 구 세션 스키마(declined_kinds 만 존재) 하위 호환: 기존 거절 기록에 기본 유예 턴 부여
+            trigger_cooldown_until = {str(k): base_turns + 6 for k in declined_kinds}
         return cls(
             id=d["id"],
             daily_mate=d["daily_mate"],
@@ -208,7 +232,7 @@ class SessionState:
             ),
             declined_until=dict(d.get("declined_until", {})),
             return_stack=list(d.get("return_stack", [])),
-            turns_used=int(d.get("turns_used", 0)),
+            turns_used=base_turns,
             shares=int(d.get("shares", 0)),
             quota_date=str(d.get("quota_date", "")),
             daily_tokens_used=int(d.get("daily_tokens_used", 0)),
@@ -226,7 +250,8 @@ class SessionState:
             notifications=[Notification.model_validate(n) for n in d.get("notifications", [])],
             pending_subscription=(SubscriptionOffer.model_validate(d["pending_subscription"])
                                   if d.get("pending_subscription") else None),
-            declined_kinds=list(d.get("declined_kinds", [])),
+            declined_kinds=declined_kinds,
+            trigger_cooldown_until=trigger_cooldown_until,
         )
 
 
