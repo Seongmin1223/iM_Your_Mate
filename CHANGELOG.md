@@ -2,12 +2,13 @@
 
 `iM your mate`의 **발표 당시 기준선**, **`origin/main` 후속 반영분**, **`feat/public-portfolio-upgrade` 고도화분**을 구분해 기록합니다.
 
-## [feat/kkeokjeong-checklist-guardrail] — 2026-12-27
+## [feat/kkeokjeong-checklist-guardrail] — 2026-12-27 ~ 2026-12-28
 
 ### Added / Fixed
+- **알림 거절·중단 재제안 유예 및 문구 중립성 보완 (`b3b8f9e`)**: 알림 전용 유예 설정 `TRIGGER_REOFFER_COOLDOWN_TURNS=6`(`OFFER_COOLDOWN_TURNS=10`과 분리) 및 `SessionState.trigger_cooldown_until`(구 `declined_kinds` 세션 하위 호환) 도입, `[그만 알려줘]`·개별 구독 해제 시 유예 적용, 유예 중 명시적 재구독 허용(부정 발화 제외), 유예 종료 시 자동 구독·발송 금지, `[나중에]` 미구현 자동 재알림 약속 제거, `savings_maturity` 중립 문구 보완, `catalog.yaml` 사전 정의 템플릿 구분 명시, 회귀 테스트 6건 추가(오프라인 `206 passed, 1 warning` · 커버리지 `91%` `4,002 stmts`, 합성 평가 `b3b8f9e` 기준 `14건 자동 검증 통과 · 7건 추가 사람 평가 필요` 재갱신).
 - **L4 가드레일·라우터·공식 확인 CTA 보강 (`9bb3af9`)**: OCR 결과형 `"특이사항 없음 · 안전합니다"`, 단독 `"계약/사인/서명해도 돼/됩니다"`, `"법적으로 유효해/효력 있어"` 차단 규칙 추가(부정·질문 오탐 방지), `_IMMINENT_RE`에 `계약해도|계약할까` 추가, `_CONTRACT_TOPIC_RE`에 `갑구·을구·신탁·전입신고·확정일자·법률구조공단·안심전세·OCR` 추가, `CTA.legal_aid`에 `iM뱅크 공식 심사` 추가(URL 미생성).
 - **`iM꺽정` 1단계 임대차 3문항 대화형 체크리스트 (`1f0d9c8`)**: `backend/app/security_checklist.py`, `SessionState.security_checklist`(하위 호환), `_end_specialist()` 짧은 답변 보호, 직접 판정 질문 차단 및 재개 칩, 미확인 항목만 추린 2말풍선 정리(`<=320자`) + 4대 공식 경로 연결, Live/Demo 공통 지시문 연동.
-- **합성 평가 확장 (`c0eb2dc`)**: `EV-13`(직접 판정 차단)·`EV-14`(대화형 체크리스트 완주) 추가 (`14/14 PASS`, 7건 사람 평가 병행).
+- **합성 평가 확장 (`c0eb2dc`)**: `EV-13`(직접 판정 차단)·`EV-14`(대화형 체크리스트 완주) 추가 (합성 평가 시나리오 `14건 자동 검증 통과`, 이 중 `7건은 추가 사람 평가 필요`).
 - **2단계 OCR 설계 문서화 & ADR-009**: 가짜 OCR 미구현 원칙, 판정 출력 차단·사실 발췌/누락 대조·식별정보 마스킹·원본 비저장·준법/정보보호 심의 선행 조건을 `docs/02·06·09` 및 `docs/decisions/ADR-009.md`에 분리 기록.
 - **적대적 검증 패치**: 문맥 분리 `"특이사항 없음 · 안전합니다"` 및 `"없으므로 안전한 물건입니다"` L4 차단, `"특이사항"`이 `"이사"`(`credit`)로 부분 매칭되던 라우터 오분류 수정, 근로계약 특약 직접 판정 질문 차단 분리.
 
