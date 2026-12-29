@@ -2,11 +2,11 @@
 
 # iM your mate · Banking assistant prototype
 
+![Choose a character, open the housing loan topic and review the prefilled draft](docs/showcase/flow-en.png)
+
 **You already told the assistant your salary. Why type it into a loan form again?**
 
 For a renter preparing a housing deposit loan, the conversation and the application belong to one task. The assistant uses a visible memory notebook and sample account data to prepare a draft. The customer can review the entries, correct them and fill in the gaps.
-
-![Choose a character, open the housing loan topic and review the prefilled draft](docs/showcase/flow-en.png)
 
 *Team prototype for people in their twenties and thirties. Accounts, rates and limits are simulated. No applications are submitted.*
 
