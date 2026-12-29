@@ -1,10 +1,10 @@
 [한국어](README.md) · **English**
 
-# iM your mate · Defining the role of AI in the iM Bank app
+# iM your mate · In-app AI for iM Bank
+
+**If my balance is on the home screen, when do I need AI?**
 
 ![Choose a character, open the housing loan topic and review the prefilled draft](docs/showcase/flow-en.png)
-
-**If my balance is already on the home screen, when do I need AI in a banking app?**
 
 “Should I switch from monthly rent to a lump-sum deposit lease?” Finding the loan menu only gets a renter so far. They still need to compare rent with loan interest and check the lease before signing.
 
