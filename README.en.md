@@ -1,12 +1,16 @@
 [한국어](README.md) · **English**
 
-# iM your mate · Banking assistant prototype
+# iM your mate · Defining the role of AI in the iM Bank app
 
 ![Choose a character, open the housing loan topic and review the prefilled draft](docs/showcase/flow-en.png)
 
-**You already told the assistant your salary. Why type it into a loan form again?**
+**If my balance is already on the home screen, when do I need AI in a banking app?**
 
-For a renter preparing a housing deposit loan, the conversation and the application belong to one task. The assistant uses a visible memory notebook and sample account data to prepare a draft. The customer can review the entries, correct them and fill in the gaps.
+“Should I switch from monthly rent to a lump-sum deposit lease?” Finding the loan menu only gets a renter so far. They still need to compare rent with loan interest and check the lease before signing.
+
+Our team reviewed eight financial AI services in Korea and abroad alongside the existing iM Bank app. We proposed keeping familiar controls for tasks such as transfers and balance checks, and using AI to help people weigh options and prepare an application.
+
+With customer consent, the web prototype carries details from the conversation into an editable draft. The progress tracker distinguishes preparation by the assistant from bank review.
 
 *Team prototype for people in their twenties and thirties. Accounts, rates and limits are simulated. No applications are submitted.*
 
